@@ -228,3 +228,12 @@ These are enforced by the harness for every agent; follow them in any prompt you
 2. `bun run service install` (`--web <path to the website repo>` to serve the web app on `http://127.0.0.1:5190/app` too; it is built first when missing or out of date). Its Computer object now shows Starts automatically.
 3. After every `git pull` or rebuild: `bun run service restart`.
 4. Something wrong: `bun run service logs`, and the Computer object's Error.
+
+### Let an agent outside Roostr into one space
+
+For an agent that isn't Roostr's (an omp agent, a voice assistant's brain) that should see one space and nothing else:
+
+1. Give it its own identity and store: run `glon-odin serve <port>` with its own `GLON_DATA` (and `GLON_RECORDS=1`), and `bun run src/sync.ts` with the same `GLON_DATA` plus `GLON_API=http://127.0.0.1:<port>`. Its identity's public key is its npub.
+2. Add that npub to the space's members (the space's owner): it receives that space's key, and only that one - no other space ever reaches its store.
+3. It works through `harness/src/roostr-cli.ts` with that store's `GLON_DATA`/`GLON_API`: `roostr tools` lists the same Tools Roostr's agents use; `roostr ask <agent> <message>` @-mentions one of the space's agents and waits for its reply.
+4. On the same computer as your own Roostr, run that agent in a sandbox that closes your `~/.glon` and your store's ports to it; otherwise it can read your keys as you.

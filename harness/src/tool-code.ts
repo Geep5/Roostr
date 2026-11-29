@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TOOL_HEADER } from "./tool-host";
+import type { Roostr } from "./tool-sdk";
 import * as agent_ask from "./tool-code/agent_ask";
 import * as capability_list from "./tool-code/capability_list";
 import * as capability_request from "./tool-code/capability_request";
@@ -91,7 +92,15 @@ export function shippedBody(source: string): string {
 }
 
 /** In the order agents are offered them. */
-const FILES: ReadonlyArray<[string, { description: string; inputs: string }]> = [
+/** A shipped tool's module: what it says it does, its inputs, and the code. */
+export interface ShippedTool {
+	description: string;
+	inputs: string;
+	default: (input: Record<string, unknown>, roostr: Roostr) => Promise<unknown>;
+}
+
+/** Every shipped tool, by name: what seeds the Tool objects, and what `roostr` (roostr-cli.ts) runs. */
+export const SHIPPED_TOOLS: ReadonlyArray<[string, ShippedTool]> = [
 	["object_search", object_search],
 	["object_list", object_list],
 	["object_get", object_get],
@@ -146,7 +155,7 @@ const FILES: ReadonlyArray<[string, { description: string; inputs: string }]> = 
 	["submit_result", submit_result],
 ];
 
-export const SHIPPED_CODE: readonly ShippedCode[] = FILES.map(([name, file]) => ({
+export const SHIPPED_CODE: readonly ShippedCode[] = SHIPPED_TOOLS.map(([name, file]) => ({
 	name,
 	description: file.description,
 	inputs: file.inputs,
