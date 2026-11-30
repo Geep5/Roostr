@@ -4,76 +4,195 @@
     <meta charset="utf-8" />
     <title>Roostr Pass</title>
     <style>
-      body {
-        font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        margin: 0;
-        padding: 12px 14px;
-        min-width: 320px;
-        color: #1c1c1e;
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --panel: #f4f4f6;
+        --fg: #1c1c1e;
+        --muted: #6e6e73;
+        --border: #e5e5ea;
+        --green: #1a7f37;
+        --green-bg: #e6f4ea;
+        --amber: #d97706;
+        --amber-bg: #fdf1e1;
+        --red: #b42318;
       }
-      h1 {
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1c1c1e;
+          --panel: #2c2c2e;
+          --fg: #f2f2f7;
+          --muted: #98989f;
+          --border: #38383a;
+          --green: #4ade80;
+          --green-bg: rgba(74, 222, 128, 0.12);
+          --amber: #f5a524;
+          --amber-bg: rgba(245, 165, 36, 0.14);
+          --red: #ff6b6b;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        margin: 0;
+        width: 340px;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 16px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      header img {
+        width: 28px;
+        height: 28px;
+      }
+      header h1 {
         font-size: 14px;
-        margin: 0 0 10px;
+        font-weight: 650;
+        margin: 0;
+      }
+      #summary {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 1px;
+      }
+      #summary.attention {
+        color: var(--amber);
+      }
+      #out {
+        padding: 6px 8px 8px;
       }
       .login {
         display: flex;
         align-items: center;
-        justify-content: space-between;
         gap: 10px;
-        padding: 8px 0;
-        border-top: 1px solid #eee;
+        padding: 8px;
+        border-radius: 8px;
       }
-      .login:first-of-type {
-        border-top: none;
+      .login + .login {
+        margin-top: 2px;
+      }
+      .login.needs {
+        background: var(--amber-bg);
+      }
+      .tile {
+        flex: none;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: var(--panel);
+        display: grid;
+        place-items: center;
+        font-weight: 650;
+        font-size: 13px;
+      }
+      .text {
+        flex: 1;
+        min-width: 0;
       }
       .name {
         font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .sub {
-        color: #6e6e73;
+        color: var(--muted);
         font-size: 12px;
-        margin-top: 2px;
-      }
-      .state {
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .note {
         font-size: 12px;
+        margin-top: 3px;
+        color: var(--amber);
       }
-      .ok {
-        color: #1a7f37;
+      .note.problem {
+        color: var(--red);
       }
-      .wait {
-        color: #6e6e73;
+      .note.quiet {
+        color: var(--muted);
+      }
+      .pill {
+        flex: none;
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .pill.ok {
+        color: var(--green);
+        background: var(--green-bg);
+      }
+      .pill.wait {
+        color: var(--muted);
+        background: var(--panel);
       }
       button {
+        flex: none;
         font: inherit;
         font-size: 12px;
-        padding: 4px 10px;
-        border-radius: 6px;
-        border: 1px solid #d97706;
-        background: #d97706;
-        color: white;
+        font-weight: 600;
+        padding: 5px 11px;
+        border-radius: 7px;
+        border: none;
+        background: var(--amber);
+        color: #1c1c1e;
         cursor: pointer;
         white-space: nowrap;
       }
-      .problem {
-        color: #b42318;
-        margin-bottom: 8px;
+      button:hover {
+        filter: brightness(1.08);
       }
-      code {
-        font-size: 11px;
-        background: #f2f2f7;
-        padding: 2px 4px;
-        border-radius: 4px;
+      button.quiet {
+        background: var(--panel);
+        color: var(--fg);
+      }
+      .message {
+        padding: 14px 16px 16px;
+        color: var(--muted);
+      }
+      .message strong {
+        display: block;
+        color: var(--fg);
+        margin-bottom: 4px;
+      }
+      .command {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 10px 0 8px;
+        padding: 8px 8px 8px 10px;
+        background: var(--panel);
+        border-radius: 8px;
+      }
+      .command code {
+        flex: 1;
+        min-width: 0;
+        font: 11px ui-monospace, Menlo, monospace;
+        color: var(--fg);
+        overflow-wrap: anywhere;
         user-select: all;
-      }
-      .empty {
-        color: #6e6e73;
       }
     </style>
   </head>
   <body>
-    <h1>Roostr Pass</h1>
-    <div id="out" class="empty">Checking…</div>
+    <header>
+      <img src="icons/icon-48.png" alt="" />
+      <div>
+        <h1>Roostr Pass</h1>
+        <div id="summary">Checking…</div>
+      </div>
+    </header>
+    <div id="out"></div>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

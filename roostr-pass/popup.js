@@ -1,6 +1,8 @@
-// The popup: every Roostr login this Chrome looks after, and what each needs.
+// The popup: every Roostr login this Chrome looks after, and what each needs -
+// the ones waiting on the person first.
 
 const out = document.getElementById("out");
+const summary = document.getElementById("summary");
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -9,43 +11,75 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+const site = (login) => login.host.replace(/^www\./, "");
+const signIn = (login, label = "Sign in") => el("button", { textContent: label, onclick: () => chrome.tabs.create({ url: login.loginUrl }) });
+
+/** Per state: what shows on the right, and a line under the name when it needs saying. */
 const STATES = {
-  connected: () => el("span", { className: "state ok", textContent: "✓ Connected" }),
-  waiting: () => el("span", { className: "state wait", textContent: "Checking the new login…" }),
-  sent: () => el("span", { className: "state wait", textContent: "Sent, being checked" }),
-  other_account: (login) => el("span", { className: "state", textContent: `Chrome is signed in to another ${login.name} account` }),
-  sign_in: (login) =>
-    el("button", {
-      textContent: `Sign in to ${login.host.replace(/^www\./, "")}`,
-      onclick: () => chrome.tabs.create({ url: login.loginUrl }),
-    }),
+  connected: { side: () => el("span", { className: "pill ok", textContent: "Connected" }) },
+  waiting: { side: () => el("span", { className: "pill wait", textContent: "Checking…" }), note: () => "Roostr is trying the new login." },
+  sent: { side: () => el("span", { className: "pill wait", textContent: "Sent" }), note: () => "Roostr is checking it." },
+  sign_in: { needs: true, side: (login) => signIn(login), note: (login) => `Signed out - sign in to ${site(login)} here.` },
+  other_account: {
+    needs: true,
+    side: (login) => signIn(login, "Switch"),
+    note: (login) => `Chrome is signed in to a different ${site(login)} account${login.account ? ` - sign in as ${login.account}` : ""}.`,
+  },
 };
 
+function row(login) {
+  const state = STATES[login.state] ?? STATES.connected;
+  const note = login.problem || state.note?.(login);
+  return el(
+    "div",
+    { className: state.needs ? "login needs" : "login" },
+    el("div", { className: "tile", textContent: (login.name.trim()[0] ?? "?").toUpperCase() }),
+    el(
+      "div",
+      { className: "text" },
+      el("div", { className: "name", textContent: login.name, title: login.name }),
+      el("div", { className: "sub", textContent: login.account || site(login) }),
+      note ? el("div", { className: login.problem ? "note problem" : state.needs ? "note" : "note quiet", textContent: note }) : null,
+    ),
+    state.side(login),
+  );
+}
+
+function unreachable(result) {
+  const command = `./glon-odin pass install ${chrome.runtime.id}`;
+  const copy = el("button", { className: "quiet", textContent: "Copy" });
+  copy.onclick = async () => {
+    await navigator.clipboard.writeText(command);
+    copy.textContent = "Copied";
+  };
+  summary.textContent = "Not connected to this computer";
+  summary.className = "attention";
+  out.replaceChildren(
+    el(
+      "div",
+      { className: "message" },
+      result.unreachable
+        ? el("div", {}, el("strong", { textContent: "Connect Roostr Pass to Roostr" }), "Run this once in your Roostr folder, then reload Roostr Pass in chrome://extensions:")
+        : el("div", {}, el("strong", { textContent: "Roostr didn't answer" }), result.error),
+      result.unreachable ? el("div", { className: "command" }, el("code", { textContent: command }), copy) : null,
+    ),
+  );
+}
+
 function render(result) {
-  out.className = "";
-  out.replaceChildren();
-  if (result.error) {
-    const fix = result.unreachable
-      ? el("div", {}, "Connect it to Roostr: in the glonOdin folder run ", el("code", { textContent: `./glon-odin pass install ${chrome.runtime.id}` }), ", then reload Roostr Pass.")
-      : el("div", { textContent: result.error });
-    out.append(el("div", { className: "problem", textContent: "Roostr isn't reachable on this computer." }), fix);
+  if (result.error) return unreachable(result);
+  const logins = [...result.logins].sort((a, b) => Number(!!STATES[b.state]?.needs) - Number(!!STATES[a.state]?.needs));
+  const needing = logins.filter((l) => STATES[l.state]?.needs).length;
+  if (logins.length === 0) {
+    summary.textContent = "No browser logins yet";
+    out.replaceChildren(el("div", { className: "message", textContent: "When a login in your Roostr spaces signs in through a website, it shows here." }));
     return;
   }
-  if (result.logins.length === 0) {
-    out.append(el("div", { className: "empty", textContent: "No browser logins in your Roostr spaces." }));
-    return;
-  }
-  for (const login of result.logins) {
-    const sub = login.account || login.host;
-    out.append(
-      el(
-        "div",
-        { className: "login" },
-        el("div", {}, el("div", { className: "name", textContent: login.name }), el("div", { className: "sub", textContent: sub })),
-        (STATES[login.state] ?? STATES.connected)(login),
-      ),
-    );
-  }
+  summary.textContent = needing
+    ? `${needing} login${needing === 1 ? " needs" : "s need"} you`
+    : `All ${logins.length} login${logins.length === 1 ? "" : "s"} connected`;
+  summary.className = needing ? "attention" : "";
+  out.replaceChildren(...logins.map(row));
 }
 
 chrome.runtime.sendMessage({ type: "pass" }).then(render, (err) => render({ error: String(err?.message ?? err), logins: [] }));
