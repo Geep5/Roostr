@@ -4,31 +4,34 @@
     <meta charset="utf-8" />
     <title>Roostr Pass</title>
     <style>
+      /* Roostr's own colours (roostr-ui theme): its surfaces, and its yellow
+         (#EDCF7F, the chat and send-button colour) as the accent. */
       :root {
         color-scheme: light dark;
         --bg: #ffffff;
-        --panel: #f4f4f6;
-        --fg: #1c1c1e;
+        --panel: #f5f5f7;
+        --fg: #1d1d1f;
         --muted: #6e6e73;
-        --border: #e5e5ea;
-        --green: #1a7f37;
-        --green-bg: #e6f4ea;
-        --amber: #d97706;
-        --amber-bg: #fdf1e1;
-        --red: #b42318;
+        --border: #d2d2d7;
+        --green: #248a3d;
+        --green-bg: rgba(52, 199, 89, 0.14);
+        --yellow: #edcf7f;
+        --yellow-ink: #8a6a12;
+        --yellow-bg: rgba(237, 207, 127, 0.28);
+        --red: #d70015;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #1c1c1e;
-          --panel: #2c2c2e;
-          --fg: #f2f2f7;
-          --muted: #98989f;
-          --border: #38383a;
-          --green: #4ade80;
-          --green-bg: rgba(74, 222, 128, 0.12);
-          --amber: #f5a524;
-          --amber-bg: rgba(245, 165, 36, 0.14);
-          --red: #ff6b6b;
+          --bg: #1e1e20;
+          --panel: #2b2b2e;
+          --fg: #f5f5f7;
+          --muted: #98989d;
+          --border: #45454a;
+          --green: #30d158;
+          --green-bg: rgba(48, 209, 88, 0.14);
+          --yellow-ink: #edcf7f;
+          --yellow-bg: rgba(237, 207, 127, 0.12);
+          --red: #ff453a;
         }
       }
       * {
@@ -63,7 +66,7 @@
         margin-top: 1px;
       }
       #summary.attention {
-        color: var(--amber);
+        color: var(--yellow-ink);
       }
       #out {
         padding: 6px 8px 8px;
@@ -79,7 +82,7 @@
         margin-top: 2px;
       }
       .login.needs {
-        background: var(--amber-bg);
+        background: var(--yellow-bg);
       }
       .tile {
         flex: none;
@@ -112,7 +115,7 @@
       .note {
         font-size: 12px;
         margin-top: 3px;
-        color: var(--amber);
+        color: var(--yellow-ink);
       }
       .note.problem {
         color: var(--red);
@@ -144,7 +147,7 @@
         padding: 5px 11px;
         border-radius: 7px;
         border: none;
-        background: var(--amber);
+        background: var(--yellow);
         color: #1c1c1e;
         cursor: pointer;
         white-space: nowrap;
