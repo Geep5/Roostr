@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Roostr Pass",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Brings Roostr a fresh sign-in from this Chrome when one of its logins is signed out.",
   "permissions": [
     "nativeMessaging",
     "cookies",
     "alarms",
-    "storage"
+    "storage",
+    "favicon"
   ],
   "host_permissions": [
     "https://*/*",

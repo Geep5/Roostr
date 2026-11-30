@@ -27,13 +27,21 @@ const STATES = {
   },
 };
 
+/** The site's icon as Chrome keeps it (`favicon` permission: Chrome's cache, no network). */
+function tile(login) {
+  const url = new URL(chrome.runtime.getURL("/_favicon/"));
+  url.searchParams.set("pageUrl", login.loginUrl);
+  url.searchParams.set("size", "32");
+  return el("div", { className: "tile" }, el("img", { src: url.href, alt: "" }));
+}
+
 function row(login) {
   const state = STATES[login.state] ?? STATES.connected;
   const note = login.problem || state.note?.(login);
   return el(
     "div",
     { className: state.needs ? "login needs" : "login" },
-    el("div", { className: "tile", textContent: (login.name.trim()[0] ?? "?").toUpperCase() }),
+    tile(login),
     el(
       "div",
       { className: "text" },
