@@ -4,35 +4,21 @@
     <meta charset="utf-8" />
     <title>Roostr Pass</title>
     <style>
-      /* Roostr's own colours (roostr-ui theme): its surfaces, and its yellow
-         (#EDCF7F, the chat and send-button colour) as the accent. */
+      /* Roostr yellow (#EDCF7F, the chat and send-button colour): a yellow
+         header over a warm cream body, the same in light and dark mode. */
       :root {
-        color-scheme: light dark;
-        --bg: #ffffff;
-        --panel: #f5f5f7;
-        --fg: #1d1d1f;
-        --muted: #6e6e73;
-        --border: #d2d2d7;
-        --green: #248a3d;
-        --green-bg: rgba(52, 199, 89, 0.14);
+        color-scheme: light;
+        --bg: #fffaf0;
+        --panel: #f6ecd2;
+        --fg: #2a2413;
+        --muted: #7a6c4a;
+        --border: #e8d9ad;
+        --green: #2f7a3a;
+        --green-bg: rgba(52, 160, 80, 0.14);
         --yellow: #edcf7f;
-        --yellow-ink: #8a6a12;
-        --yellow-bg: rgba(237, 207, 127, 0.28);
-        --red: #d70015;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #1e1e20;
-          --panel: #2b2b2e;
-          --fg: #f5f5f7;
-          --muted: #98989d;
-          --border: #45454a;
-          --green: #30d158;
-          --green-bg: rgba(48, 209, 88, 0.14);
-          --yellow-ink: #edcf7f;
-          --yellow-bg: rgba(237, 207, 127, 0.12);
-          --red: #ff453a;
-        }
+        --yellow-ink: #7a5a00;
+        --yellow-bg: rgba(237, 207, 127, 0.45);
+        --red: #b42318;
       }
       * {
         box-sizing: border-box;
@@ -49,7 +35,7 @@
         align-items: center;
         gap: 10px;
         padding: 14px 16px 12px;
-        border-bottom: 1px solid var(--border);
+        background: var(--yellow);
       }
       header img {
         width: 28px;
@@ -62,11 +48,12 @@
       }
       #summary {
         font-size: 12px;
-        color: var(--muted);
+        color: #5c4a14;
         margin-top: 1px;
       }
       #summary.attention {
-        color: var(--yellow-ink);
+        color: #2a2413;
+        font-weight: 600;
       }
       #out {
         padding: 6px 8px 8px;
@@ -147,8 +134,8 @@
         padding: 5px 11px;
         border-radius: 7px;
         border: none;
-        background: var(--yellow);
-        color: #1c1c1e;
+        background: var(--fg);
+        color: var(--bg);
         cursor: pointer;
         white-space: nowrap;
       }
