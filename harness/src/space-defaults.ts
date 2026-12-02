@@ -288,6 +288,8 @@ async function seedFinder(space: { id: string; name: string }, me: string, cred:
 		prompt: { linkValue: { relationKey: "prompt", targetId: promptId } },
 		served_by: sv(me),
 		model: lv([FINDER_MODEL]),
+		// The voice Finder's hold-to-talk answers speak in (the bundled Voice property).
+		voice: sv("marin"),
 		iconEmoji: sv("🧭"),
 		// Answered only by the app's Finder (RoostrWebsite finder_answer.rs): never woken or adopted here, so a reply
 		// to its handoff can't start a back-and-forth with the agent it tagged.

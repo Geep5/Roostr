@@ -5556,6 +5556,801 @@
       {
         "author": "alice",
         "id": "",
+        "objectId": "bundled-rel-voice-new-id",
+        "ops": [
+          {
+            "objectCreate": {
+              "typeKey": "relation"
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "channel",
+              "value": {
+                "stringValue": "new-id"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "key",
+              "value": {
+                "stringValue": "voice"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "format",
+              "value": {
+                "stringValue": "status"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "name",
+              "value": {
+                "stringValue": "Voice"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "iconEmoji",
+              "value": {
+                "stringValue": "🗣️"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "hidden",
+              "value": {
+                "boolValue": false
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "readOnly",
+              "value": {
+                "boolValue": false
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "maxCount",
+              "value": {
+                "intValue": 1
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "bundled",
+              "value": {
+                "boolValue": true
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "system",
+              "value": {
+                "boolValue": true
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "options",
+              "value": {
+                "valuesValue": {
+                  "items": [
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-0"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "alloy"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0000"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-1"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ash"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0001"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-2"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ballad"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0002"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-3"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "beacon"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0003"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-4"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "bossa"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0004"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-5"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "cedar"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0005"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-6"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "cinder"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0006"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-7"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "coral"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0007"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-8"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "delta"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0008"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-9"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "echo"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0009"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-10"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "gleam"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0010"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-11"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "marin"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0011"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-12"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "meridian"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0012"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-13"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "quartz"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0013"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-14"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ripple"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0014"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-15"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "sage"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0015"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-16"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "shida"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0016"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-17"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "shimmer"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0017"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-18"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "stone"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0018"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-19"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "tempo"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0019"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-20"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "verse"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0020"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-21"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "vesper"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0021"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-22"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "willow"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0022"
+                            }
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "parentIds": [],
+        "timestamp": 1234
+      },
+      {
+        "author": "alice",
+        "id": "",
         "objectId": "bundled-rel-error-new-id",
         "ops": [
           {
@@ -9620,6 +10415,53 @@
           },
           {
             "fieldSet": {
+              "key": "rel:bundled-rel-voice-new-id",
+              "value": {
+                "mapValue": {
+                  "entries": [
+                    [
+                      "key",
+                      {
+                        "stringValue": "voice"
+                      }
+                    ],
+                    [
+                      "name",
+                      {
+                        "stringValue": "Voice"
+                      }
+                    ],
+                    [
+                      "icon",
+                      {
+                        "stringValue": "🗣️"
+                      }
+                    ],
+                    [
+                      "format",
+                      {
+                        "stringValue": "status"
+                      }
+                    ],
+                    [
+                      "hidden",
+                      {
+                        "boolValue": false
+                      }
+                    ],
+                    [
+                      "builtin",
+                      {
+                        "boolValue": true
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "fieldSet": {
               "key": "type:bundled-type-agent-new-id",
               "value": {
                 "mapValue": {
@@ -10204,7 +11046,7 @@
             "fieldSet": {
               "key": "count:relation:alice",
               "value": {
-                "intValue": 37
+                "intValue": 38
               }
             }
           },
@@ -13581,6 +14423,801 @@
                             "orderId",
                             {
                               "stringValue": "0003"
+                            }
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "parentIds": [],
+        "timestamp": 1234
+      },
+      {
+        "author": "alice",
+        "id": "",
+        "objectId": "bundled-rel-voice-s",
+        "ops": [
+          {
+            "objectCreate": {
+              "typeKey": "relation"
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "channel",
+              "value": {
+                "stringValue": "s"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "key",
+              "value": {
+                "stringValue": "voice"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "format",
+              "value": {
+                "stringValue": "status"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "name",
+              "value": {
+                "stringValue": "Voice"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "iconEmoji",
+              "value": {
+                "stringValue": "🗣️"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "hidden",
+              "value": {
+                "boolValue": false
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "readOnly",
+              "value": {
+                "boolValue": false
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "maxCount",
+              "value": {
+                "intValue": 1
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "bundled",
+              "value": {
+                "boolValue": true
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "system",
+              "value": {
+                "boolValue": true
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "options",
+              "value": {
+                "valuesValue": {
+                  "items": [
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-0"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "alloy"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0000"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-1"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ash"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0001"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-2"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ballad"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0002"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-3"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "beacon"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0003"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-4"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "bossa"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0004"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-5"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "cedar"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0005"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-6"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "cinder"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0006"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-7"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "coral"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0007"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-8"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "delta"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0008"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-9"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "echo"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0009"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-10"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "gleam"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0010"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-11"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "marin"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0011"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-12"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "meridian"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0012"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-13"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "quartz"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0013"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-14"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ripple"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0014"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-15"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "sage"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0015"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-16"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "shida"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0016"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-17"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "shimmer"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0017"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-18"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "stone"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0018"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-19"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "tempo"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0019"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-20"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "verse"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0020"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-21"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "vesper"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0021"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-22"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "willow"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0022"
                             }
                           ]
                         ]
@@ -18248,6 +19885,801 @@
       {
         "author": "alice",
         "id": "",
+        "objectId": "bundled-rel-voice-s",
+        "ops": [
+          {
+            "objectCreate": {
+              "typeKey": "relation"
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "channel",
+              "value": {
+                "stringValue": "s"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "key",
+              "value": {
+                "stringValue": "voice"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "format",
+              "value": {
+                "stringValue": "status"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "name",
+              "value": {
+                "stringValue": "Voice"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "iconEmoji",
+              "value": {
+                "stringValue": "🗣️"
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "hidden",
+              "value": {
+                "boolValue": false
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "readOnly",
+              "value": {
+                "boolValue": false
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "maxCount",
+              "value": {
+                "intValue": 1
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "bundled",
+              "value": {
+                "boolValue": true
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "system",
+              "value": {
+                "boolValue": true
+              }
+            }
+          },
+          {
+            "fieldSet": {
+              "key": "options",
+              "value": {
+                "valuesValue": {
+                  "items": [
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-0"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "alloy"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0000"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-1"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ash"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0001"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-2"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ballad"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0002"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-3"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "beacon"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0003"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-4"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "bossa"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0004"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-5"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "cedar"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0005"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-6"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "cinder"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0006"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-7"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "coral"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0007"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-8"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "delta"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0008"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-9"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "echo"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0009"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-10"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "gleam"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0010"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-11"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "marin"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0011"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-12"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "meridian"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0012"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-13"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "quartz"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0013"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-14"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "ripple"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0014"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-15"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "sage"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0015"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-16"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "shida"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0016"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-17"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "shimmer"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0017"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-18"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "stone"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0018"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-19"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "tempo"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0019"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-20"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "verse"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0020"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-21"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "vesper"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0021"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "mapValue": {
+                        "entries": [
+                          [
+                            "id",
+                            {
+                              "stringValue": "opt-22"
+                            }
+                          ],
+                          [
+                            "text",
+                            {
+                              "stringValue": "willow"
+                            }
+                          ],
+                          [
+                            "color",
+                            {
+                              "stringValue": ""
+                            }
+                          ],
+                          [
+                            "orderId",
+                            {
+                              "stringValue": "0022"
+                            }
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "parentIds": [],
+        "timestamp": 1234
+      },
+      {
+        "author": "alice",
+        "id": "",
         "objectId": "bundled-rel-error-s",
         "ops": [
           {
@@ -21829,6 +24261,53 @@
           },
           {
             "fieldSet": {
+              "key": "rel:bundled-rel-voice-s",
+              "value": {
+                "mapValue": {
+                  "entries": [
+                    [
+                      "key",
+                      {
+                        "stringValue": "voice"
+                      }
+                    ],
+                    [
+                      "name",
+                      {
+                        "stringValue": "Voice"
+                      }
+                    ],
+                    [
+                      "icon",
+                      {
+                        "stringValue": "🗣️"
+                      }
+                    ],
+                    [
+                      "format",
+                      {
+                        "stringValue": "status"
+                      }
+                    ],
+                    [
+                      "hidden",
+                      {
+                        "boolValue": false
+                      }
+                    ],
+                    [
+                      "builtin",
+                      {
+                        "boolValue": true
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "fieldSet": {
               "key": "type:bundled-type-agent-s",
               "value": {
                 "mapValue": {
@@ -22413,7 +24892,7 @@
             "fieldSet": {
               "key": "count:relation:alice",
               "value": {
-                "intValue": 37
+                "intValue": 38
               }
             }
           },

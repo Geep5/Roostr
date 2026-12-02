@@ -1690,6 +1690,8 @@ BUNDLED_RELATIONS :: []Bundled_Relation{
 	// One model per agent: a single-select status; the harness reads the
 	// chosen string, so a status option stays compatible with a plain value.
 	{"model", "status", "Model", "🧬", false, false, 1, {"kimi-k3", "claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-5-5"}},
+	// The voice an agent speaks in (Finder's hold-to-talk voice layer): one of the Live API's voices.
+	{"voice", "status", "Voice", "🗣️", false, false, 1, {"alloy", "ash", "ballad", "beacon", "bossa", "cedar", "cinder", "coral", "delta", "echo", "gleam", "marin", "meridian", "quartz", "ripple", "sage", "shida", "shimmer", "stone", "tempo", "verse", "vesper", "willow"}},
 	// A "current problem" badge: the scheduler, a holdup, an agent, or a
 	// human sets it; visible and editable like any property so views can
 	// filter and sort by it. Automation prefixes its messages ("run failed:",
