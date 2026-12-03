@@ -5496,7 +5496,7 @@
                           [
                             "text",
                             {
-                              "stringValue": "claude-sonnet-4-5"
+                              "stringValue": "claude-sonnet-5-5"
                             }
                           ],
                           [
@@ -14380,7 +14380,7 @@
                           [
                             "text",
                             {
-                              "stringValue": "claude-sonnet-4-5"
+                              "stringValue": "claude-sonnet-5-5"
                             }
                           ],
                           [
@@ -19825,7 +19825,7 @@
                           [
                             "text",
                             {
-                              "stringValue": "claude-sonnet-4-5"
+                              "stringValue": "claude-sonnet-5-5"
                             }
                           ],
                           [

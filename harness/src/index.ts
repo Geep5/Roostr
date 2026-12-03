@@ -334,7 +334,8 @@ async function serve(): Promise<void> {
 		{ name: "space skills", run: () => foldSpacelessSkills() },
 		// Service presets become Credential templates - before the check below reads those recipes.
 		{ name: "credential seeds", run: () => seedCredentials() },
-		{ name: "credential check", run: () => refreshCredentials() },
+		// Logged as name and status only: the rows carry each login's keys and tokens.
+		{ name: "credential check", run: async () => (await refreshCredentials()).map((c) => `${c.name} (${c.service}): ${c.status || "?"}`).join("; ") },
 		// Every space of yours starts with Anthropic and OpenAI credentials (keys empty), the Cover properties, the Reaction type and its "<Space> Space" agent.
 		{ name: "space defaults", run: () => seedSpaceDefaults() },
 		// Cover runs this computer was in the middle of when it stopped, asked again; then the requests written

@@ -92,7 +92,7 @@ create, and organize objects; use memory_* tools to pin durable facts and
 milestones. Be concise and concrete. When a listed skill matches the task,
 read it with skill_read before starting.`;
 
-export const DEFAULT_MODEL = process.env.GLON_AGENT_MODEL || "claude-sonnet-4-5";
+export const DEFAULT_MODEL = process.env.GLON_AGENT_MODEL || "claude-opus-5-5";
 
 /** The prompt-less default: a generic standing prompt, the default model, no skills. */
 export const DEFAULT_PROMPT: AgentKindEntry = {
