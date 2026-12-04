@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { iv, sv, type ValueJSON } from "./api";
 import type { SessionCookie } from "./browser";
 import type { CredentialRow } from "./credential-objects";
-import { sessionFields } from "./credentials";
+import { recipeOf, serviceCookies, sessionFields } from "./credentials";
 import { passCookie, passNeeds, passServes, passVerdict } from "./pass";
 
 const future = Math.floor(Date.now() / 1000) + 86_400;
@@ -82,4 +82,16 @@ describe("Roostr Pass: cookies from the extension", () => {
 		expect(passCookie({ name: "a", value: "v", domain: ".x.com", path: "/", expires: 1, httpOnly: true, secure: true, sameSite: "weird" })).toBeNull();
 		expect(passCookie({ name: "", value: "v", domain: ".x.com", path: "/", expires: 1, httpOnly: true, secure: true })).toBeNull();
 	});
+});
+
+test("a staging site's copy of the login cookie never stands in for the real one", () => {
+	const recipe = recipeOf({ name: sv("M"), service: sv("m"), login_url: sv("https://example.com/login"), session_host: sv("example.com"), session_cookie: sv("credentials") });
+	const kept = serviceCookies(
+		[cookie("credentials", "staging-token", "staging.example.com"), cookie("credentials", "real-token", "example.com"), cookie("NB_SRVID", "lb", "api.example.com")],
+		recipe,
+	);
+	expect(kept.filter((c) => c.name === "credentials").map((c) => c.value)).toEqual(["real-token"]);
+	expect(kept.some((c) => c.name === "NB_SRVID")).toBe(true);
+	// A parent-domain login cookie is the site's too.
+	expect(serviceCookies([cookie("credentials", "parent", ".example.com")], recipe).map((c) => c.value)).toEqual(["parent"]);
 });

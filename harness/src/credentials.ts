@@ -504,10 +504,19 @@ export function sessionSignedIn(cookies: SessionCookie[], recipe: Recipe): boole
 	return cookies.some((c) => c.name === want.name && c.domain.replace(/^\./, "").endsWith(want.host.replace(/^www\./, "")) && (c.expires <= 0 || c.expires > now));
 }
 
-/** The cookies worth keeping from a sign-in window: the service's own domain. */
+/**
+ * The cookies worth keeping from a sign-in window: the service's own domain. Of its
+ * signed-in cookie, only the copy the site itself receives (set on the site or a parent,
+ * `matcherino.com` / `.matcherino.com`) - another subdomain's copy (a staging site's login)
+ * would be taken for the real one.
+ */
 export function serviceCookies(cookies: SessionCookie[], recipe: Recipe): SessionCookie[] {
 	const host = recipe.sessionCookie?.host.replace(/^www\./, "");
-	return host ? cookies.filter((c) => c.domain.replace(/^\./, "").endsWith(host)) : [];
+	if (!host) return [];
+	const signed = recipe.sessionCookie?.name;
+	const domain = (c: SessionCookie) => c.domain.replace(/^\./, "").replace(/^www\./, "");
+	const sentToSite = (c: SessionCookie) => domain(c) === host || (c.domain.startsWith(".") && host.endsWith(`.${domain(c)}`));
+	return cookies.filter((c) => domain(c).endsWith(host) && (c.name !== signed || sentToSite(c)));
 }
 
 /**
