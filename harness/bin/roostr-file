@@ -1,0 +1,6 @@
+#!/bin/sh
+# roostr-file for Roostr agents: harness/scripts/file.ts (usage there).
+# Shipped with the harness (harness/bin/roostr-file) and linked into
+# ~/.local/bin, so a pull updates it.
+here=$(dirname "$(readlink -f "$0")")
+exec bun "$here/../scripts/file.ts" "$@"
