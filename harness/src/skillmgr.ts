@@ -263,6 +263,38 @@ export const CATALOG: CatalogEntry[] = [
 			"Then put the File on the object with object_add_link and reply with what you made. If the project has its own render scripts (render_video.py and the like) and the person asks for those, use them instead and store the result with `roostr-clip --store` (Video Clips Skill).\n" +
 			"When something fails, say so plainly and put it on the object's Error (object_flag_error). Never retry in a loop.",
 	},
+	{
+		key: "poster-studio",
+		name: "Poster Studio",
+		description: "Make Maker-Faire-style typographic posters - bold inflated lettering, supporting text, an optional photo - as PNG, SVG and looping MP4 Files, with the open-source Poster Studio.",
+		// The harness links `roostr-poster` (harness/bin) into ~/.local/bin at
+		// start; the install brings the studio itself into the Capability's
+		// Project folder, Node, librsvg and ffmpeg.
+		installPrompt:
+			"Make Poster Studio (https://github.com/niyamax/maker-faire-kochi-poster-studio, MIT) ready on this Mac. Its folder is this computer's Poster Studio Capability's Project folder, else ~/Roostr/poster-studio: run `roostr-poster --where` and use the `folder` it prints (a person sets the Capability's Project folder to put it elsewhere). " +
+			"If that folder does not exist or is empty, `git clone https://github.com/niyamax/maker-faire-kochi-poster-studio.git <folder>` (make its parent folders first). If it already holds a clone of that repository, keep it as it is - no pull, reset or branch change. If it holds anything else, stop and say so: never delete, move or overwrite a person's files. " +
+			"With Homebrew: if `node --version` fails or is below 22 run `brew install node` (or `brew upgrade node`); if `command -v rsvg-convert` fails run `brew install librsvg`; if `command -v ffmpeg` fails run `brew install ffmpeg`. If Homebrew is missing, stop and say a person must install it (https://brew.sh). NEVER use sudo or anything that can prompt for a password. " +
+			"Then in the folder run `npm ci` and `npm run build`. " +
+			"Finish only when `roostr-poster --check` exits 0 (it names the folder it checked and what is missing); if `roostr-poster` is not found, say the harness needs a restart to put it on PATH.",
+		uninstallPrompt: "Poster Studio's folder is the person's own: leave it, and Node, librsvg and ffmpeg (other programs use them). Remove only the `roostr-poster` link from ~/.local/bin if it is there, and finish.",
+		checkCmd: "roostr-poster --check",
+		skillBody:
+			"Use this for a poster or announcement that is mostly big type: an event or meetup poster, a social post or story, a banner, a newsletter header, \"we're hiring\" or \"tickets on sale\" - bold, playful Maker Faire lettering filling the frame, a line or two of supporting text, and the Maker Faire Kochi logo in the footer. For layouts with lots of text, pictures or another brand's look, use another tool.\n" +
+			"Make one with shell_exec (a few seconds; a video about a minute):\n" +
+			"roostr-poster render --space <this space's id> --headline 'SUMMER\\nMAKER\\nNIGHT' --text 'Fri 12 June, 6pm\\nThe Workshop, Kochi'\n" +
+			"Options, defaults first:\n" +
+			"--treatment air|flex|packed   air = inflated letters sharing space; flex = open strokes, elastic proportions; packed = dense and playful\n" +
+			"--colour red|white            red paper with white letters, or white paper with red letters\n" +
+			"--format portrait|story|square|banner|newsletter   1080x1350 (4:5 feed post), 1080x1920 (story/reel), 1080x1080, 1920x1080, 1536x1024\n" +
+			"--image <path> [--layout window|cutout]   a PNG, JPG or WebP: window = a photo panel below the headline; cutout = an object on a transparent background (a PNG cut-out) that the letters react to\n" +
+			"--svg                         also keep the SVG\n" +
+			"--video [--curve flow|smooth|steady|punchy|elastic]   also a looping MP4 of the lettering in motion (flow loops in 12 s, the others in 20 s)\n" +
+			"--name '<File name>'          default: the headline; --out <path> also keeps copies on this computer\n" +
+			"Writing the headline: it is the poster - 2 to 4 short lines, a few words each, the most important word on its own line. `\\n` (or a real new line) starts a line, like Enter in the studio. At most 120 characters; it is set in capitals and only A-Z, 0-9, spaces and & ! ? . - can be drawn, so spell out other characters (no apostrophes, commas, colons or accents). Put dates, times, places and links in --text instead: at most 2 lines of 80 characters, any ordinary punctuation.\n" +
+			"It prints one JSON line: `files` (each stored File's `id`, `name`, `mime`; one PNG, plus SVG/MP4 when asked), `width`, `height` - or `error` in words. Use the real facts from the object, never placeholders.\n" +
+			"Then put each File on the object with object_add_link and reply with what you made. To change a poster, render again and replace the old File link on the object with the new one.\n" +
+			"When it fails, say so plainly and put it on the object's Error (object_flag_error); a headline or option error says what to change - fix it once, never retry in a loop.",
+	},
 ];
 
 // -- Object-backed state ------------------------------------------

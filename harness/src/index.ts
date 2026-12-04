@@ -314,6 +314,7 @@ async function serve(): Promise<void> {
 	installShippedCommand("roostr-clip");
 	installShippedCommand("roostr-palmier");
 	installShippedCommand("roostr-rive");
+	installShippedCommand("roostr-poster");
 	// Spaces the background seeding below covers: a channel event meanwhile must not seed them a second time.
 	for (const s of await queryAll({ type: "channel" })) spacesSeeded.add(s.id);
 	const agents = await servedAgents();
