@@ -76,7 +76,9 @@ export async function runPass() {
       out.push({ ...login, state: login.waiting ? "waiting" : "connected" });
       continue;
     }
-    const cookies = (await chrome.cookies.getAll({ domain: siteOf(login) })).map(roostrCookie);
+    // Only what the login page itself receives: a staging subdomain's same-named login
+    // cookie would otherwise be fingerprinted and sent in its place.
+    const cookies = (await chrome.cookies.getAll({ url: login.loginUrl })).map(roostrCookie);
     if (!signedIn(login, cookies)) {
       out.push({ ...login, state: "sign_in" });
       continue;
