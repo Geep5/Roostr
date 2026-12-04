@@ -8,7 +8,7 @@
  *   roostr-poster render --space <id> --headline "TEXT" [--text "supporting"]
  *     [--treatment air|flex|packed] [--colour red|white]
  *     [--format portrait|story|square|banner|newsletter]
- *     [--image <path> [--layout window|cutout]] [--svg]
+ *     [--image <path> [--layout window|cutout]] [--logo <png|jpg|svg> | --no-logo] [--svg]
  *     [--video [--curve flow|smooth|steady|punchy|elastic]] [--name N] [--out <path>]
  *   roostr-poster --check
  *   roostr-poster --where
@@ -61,6 +61,10 @@ export interface RenderOptions {
 	format: string;
 	image: string;
 	layout: string;
+	/** An image to put where the studio's Maker Faire Kochi logo goes; "" keeps the studio's. */
+	logo: string;
+	/** False drops the footer logo altogether. */
+	showLogo: boolean;
 	svg: boolean;
 	video: boolean;
 	curve: string;
@@ -113,8 +117,8 @@ export function readHeadline(raw: string): { headline: string } | { error: strin
 	return { headline };
 }
 
-const VALUED = ["space", "headline", "text", "treatment", "colour", "color", "format", "image", "layout", "curve", "name", "out"];
-const SWITCHES = ["svg", "video"];
+const VALUED = ["space", "headline", "text", "treatment", "colour", "color", "format", "image", "layout", "logo", "curve", "name", "out"];
+const SWITCHES = ["svg", "video", "no-logo"];
 
 /** `render`'s arguments (after the word `render`), checked. */
 export function parseRender(argv: string[]): RenderOptions | { error: string } {
@@ -145,6 +149,7 @@ export function parseRender(argv: string[]): RenderOptions | { error: string } {
 	const head = readHeadline(got.headline ?? "");
 	if ("error" in head) return head;
 	if (got.layout && !got.image) return { error: "--layout is how an --image sits on the poster; give --image <path> too." };
+	if (got.logo && on.has("no-logo")) return { error: "--logo puts your image where the logo goes and --no-logo leaves it out: give one of them." };
 	if (!got.space && !got.out) return { error: "--space <space id> is required (the space the Files belong to); or --out <path> to only write files here." };
 	return {
 		space: got.space ?? "",
@@ -155,6 +160,8 @@ export function parseRender(argv: string[]): RenderOptions | { error: string } {
 		format: FORMATS[format as string],
 		image: got.image ? resolve(expandHome(got.image)) : "",
 		layout: layout as string,
+		logo: got.logo ? resolve(expandHome(got.logo)) : "",
+		showLogo: !on.has("no-logo"),
 		svg: on.has("svg"),
 		video: on.has("video"),
 		curve: curve as string,
@@ -276,7 +283,7 @@ async function render(opts: RenderOptions): Promise<void> {
 	if (problem) fail(`Poster Studio is not ready: ${problem} [folder: ${describe(folder)}]`);
 	const work = mkdtempSync(join(tmpdir(), "roostr-poster-"));
 	try {
-		const made = await renderSvgs({ studio: folder.dir, headline: opts.headline, text: opts.text, treatment: opts.treatment, palette: opts.palette, format: opts.format, curve: opts.curve, image: opts.image, layout: opts.layout, video: opts.video, fps: FPS }, work);
+		const made = await renderSvgs({ studio: folder.dir, headline: opts.headline, text: opts.text, treatment: opts.treatment, palette: opts.palette, format: opts.format, curve: opts.curve, image: opts.image, layout: opts.layout, logo: opts.logo, showLogo: opts.showLogo, video: opts.video, fps: FPS }, work);
 		if ("error" in made) fail(made.error);
 		const svg = join(work, "poster.svg");
 		const png = join(work, "poster.png");

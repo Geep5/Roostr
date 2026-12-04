@@ -4,7 +4,7 @@
  * and which options and headlines a render takes.
  */
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeAtLeast, parseRender, posterFolder, posterName, readHeadline, studioProblem, type RenderOptions } from "../scripts/poster";
@@ -80,4 +80,37 @@ test("bad options are refused with what is allowed", () => {
 test("a poster's File is named after its headline", () => {
 	expect(posterName("SUMMER\nMAKER NIGHT")).toBe("SUMMER MAKER NIGHT");
 	expect(posterName("X", "Launch poster")).toBe("Launch poster");
+});
+
+test("the footer logo can be replaced with another image or left out, never both", () => {
+	const base = ["--space", "s1", "--headline", "HI"];
+	expect(parseRender(base)).toMatchObject({ logo: "", showLogo: true });
+	expect(parseRender([...base, "--logo", "/tmp/brand.svg"])).toMatchObject({ logo: "/tmp/brand.svg", showLogo: true });
+	expect(parseRender([...base, "--no-logo"])).toMatchObject({ logo: "", showLogo: false });
+	expect((parseRender([...base, "--logo", "/tmp/brand.svg", "--no-logo"]) as { error: string }).error).toContain("give one of them");
+});
+
+// Renders through a real Poster Studio checkout: set POSTER_STUDIO_DIR to run it.
+const studio = process.env.POSTER_STUDIO_DIR ?? "";
+test.skipIf(!studio)("a render keeps the studio's logo, swaps in --logo's image, or drops it with --no-logo", () => {
+	const work = mkdtempSync(join(tmpdir(), "poster-logo-"));
+	try {
+		const brand = join(work, "brand.svg");
+		writeFileSync(brand, '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="40" height="10" fill="#123456"/></svg>');
+		const svgFor = (extra: Record<string, unknown>, name: string) => {
+			const dir = join(work, name);
+			mkdirSync(dir);
+			const job = join(dir, "job.json");
+			writeFileSync(job, JSON.stringify({ studio, headline: "HI", text: "Fri 6pm", treatment: "air", palette: "maker-red", format: "square", curve: "flow", image: "", layout: "window", logo: "", showLogo: true, video: false, fps: 30, work: dir, ...extra }));
+			const res = Bun.spawnSync(["node", join(import.meta.dir, "../scripts/poster-render.mjs"), job]);
+			expect(res.exitCode).toBe(0);
+			return readFileSync(join(dir, "poster.svg"), "utf8");
+		};
+		const images = (svg: string) => [...svg.matchAll(/<image [^>]*href="([^"]{0,40})/g)].map((m) => m[1]);
+		expect(images(svgFor({}, "studio"))).toHaveLength(1);
+		expect(images(svgFor({ logo: brand }, "swapped"))).toEqual([expect.stringMatching(/^data:image\/svg\+xml;base64,PHN2Zy/)]);
+		expect(images(svgFor({ showLogo: false }, "none"))).toEqual([]);
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
 });

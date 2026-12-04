@@ -100,7 +100,35 @@ const drafts = defaultStudioDrafts();
 drafts[job.treatment] = {...drafts[job.treatment], headline: job.headline, detail: job.text};
 let project;
 try { project = studioProject(state, drafts); } catch (error) { fail(`Poster Studio refused the poster: ${error.message}`); }
-const poster = phase => createPosterScene({...project.state, ...project.drafts[job.treatment], phase});
+// The studio always draws its Maker Faire Kochi logo in the footer. `--logo` puts another
+// image in its place (SVG <image> keeps that image's own proportions inside the logo's box);
+// `--no-logo` drops it and centres the supporting text in the row the two shared.
+const logoHref = job.logo ? logoDataUri(job.logo) : '';
+function brand(scene) {
+  if (!job.logo && job.showLogo !== false) return scene;
+  const box = scene.regions.logo;
+  const at = scene.ops.findIndex(op => op.kind === 'image' && !op.source && op.x === box.x && op.y === box.y && op.w === box.w && op.h === box.h);
+  if (at < 0) fail('Could not find the logo on this poster.');
+  if (job.logo) { scene.ops[at] = {...scene.ops[at], src: logoHref}; return scene; }
+  scene.ops.splice(at, 1);
+  const text = scene.regions.details;
+  if (text && scene.footerBases?.text?.anchor?.x === .5) {
+    const dx = scene.width / 2 - (text.x + text.w / 2);
+    // A glyph's pen position can sit left of the inked box (side bearing): allow a line's height either side.
+    const slack = text.h;
+    const inside = op => op.kind === 'path' && op.matrix && op.matrix[4] >= text.x - slack && op.matrix[4] <= text.x + text.w + slack && op.matrix[5] >= text.y - 1 && op.matrix[5] <= text.y + text.h + 1;
+    for (const op of scene.ops) if (inside(op)) op.matrix = [...op.matrix.slice(0, 4), op.matrix[4] + dx, op.matrix[5]];
+  }
+  return scene;
+}
+function logoDataUri(path) {
+  const mime = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml'}[path.split('.').pop().toLowerCase()];
+  if (!mime) fail('--logo takes a PNG, JPG or SVG file.');
+  let bytes;
+  try { bytes = readFileSync(path); } catch { fail(`--logo: cannot read ${path}`); }
+  return `data:${mime};base64,${bytes.toString('base64')}`;
+}
+const poster = phase => brand(createPosterScene({...project.state, ...project.drafts[job.treatment], phase}));
 
 const still = poster(0);
 writeFileSync(join(job.work, 'poster.svg'), posterSVG(still));
