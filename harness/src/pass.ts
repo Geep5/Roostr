@@ -58,7 +58,7 @@ export type PassAnswer =
  * delivery whose account differs from the one saved is refused, so a second
  * account in Chrome never replaces the credential's.
  */
-const ACCOUNT_COOKIES: Record<string, string> = { "x.com": "twid" };
+const ACCOUNT_COOKIES: Record<string, string> = { "x.com": "twid", "instagram.com": "ds_user_id" };
 
 /** A browser login Roostr Pass serves: a login page and a signed-in cookie (Google signs in its own way). */
 export function passServes(row: CredentialRow): boolean {

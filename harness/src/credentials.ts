@@ -99,6 +99,14 @@ export const CREDENTIAL_SEEDS: CredentialSeed[] = [
 		loginUrl: "https://www.linkedin.com/login",
 		sessionCookie: { host: "www.linkedin.com", name: "li_at" },
 	},
+	// Instagram's web API, signed in by the harness with this session (instagram.ts).
+	{
+		key: "instagram",
+		label: "Instagram",
+		note: "Sign in to the account on instagram.com in Chrome; Roostr Pass brings the session here. Tools read it through Instagram's own web API (roostr.credentials.api(\"instagram\", \"/api/v1/...\")) - Instagram's DMs, for one - signed in by the harness; the cookies never reach an agent.",
+		loginUrl: "https://www.instagram.com/accounts/login/",
+		sessionCookie: { host: "www.instagram.com", name: "sessionid" },
+	},
 	{
 		key: "discord-bot",
 		label: "Discord bot",

@@ -228,6 +228,12 @@ These are enforced by the harness for every agent; follow them in any prompt you
 3. Ask on any object: "@Agent which stories are waiting to deploy?", "move story 123 to Done", "make a story for the PayPal cash-out bug and give it to Josh". Say in the agent's instructions when it may write (create, move, comment) - by default it only reads.
 4. To have stories as objects (one-way, like Emails): an import page - a repeating Task with Check first = an import Tool that reads Shortcut through `roostr.credentials.api("shortcut", …)` and makes one object per story, the Shortcut credential in the Task's own Credentials, and no agent. A Tool run without an agent takes its credentials from the object it runs for.
 
+### Instagram DMs
+
+1. Every space has an **Instagram** credential template: set its Account (the @handle) and Served by, then sign in to that account on instagram.com in Chrome - Roostr Pass brings the session over (and refuses a session of another Instagram account signed in to Chrome).
+2. Tools reach Instagram through `roostr.credentials.api("instagram", "/api/v1/…")`: the harness sends the request as the signed-in browser would (its cookies, CSRF token and the web app's id) and never shows the session to the tool or the model. It is Instagram's own web API, not a published one: it can change without notice, and many calls can bring a "suspicious login" check, so keep imports read-only and every 15 minutes or slower.
+3. DMs as objects (one-way, like texts): an import page - a repeating Task with Check first = an import Tool that reads `/api/v1/direct_v2/inbox/` and makes one object per conversation (newest messages on top), the Instagram credential in the Task's own Credentials. Reading never marks messages seen; replying stays with a person on Instagram.
+
 ### Keep a computer running Roostr
 
 1. In the Roostr repo: build the engine (`odin build src -out:glon-odin -o:speed`), then `cd harness && bun install`.
