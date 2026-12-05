@@ -115,3 +115,17 @@ test("an import page's own Check first (no agent) signs with the credential the 
 	expect(await shortcut({ path: "/stories/42" }, pageRoostr())).toStartWith("error:");
 	expect(none).toEqual([]);
 });
+
+test("a Check first with an agent signs with its page's credential; the agent's own turn on that page never does", async () => {
+	const page = object("page", "task", { credentials: { valuesValue: { items: [{ linkValue: { relationKey: "credentials", targetId: "cred" } }] } } });
+	const run = (ctx: Partial<ToolContext>) => {
+		const r = harnessFor({ agentId: "agent", boundObject: "page", channelId: "space", depth: 0, touched: new Set<string>(), ...ctx });
+		const abort = new AbortController();
+		return createRoostr({ agentId: "agent", objectId: "page", channelId: "space", machineId: "m" }, new Set(), harnessCalls((method, args) => r(method, args, abort.signal)));
+	};
+	const sent = serve([page, without, credential]);
+	expect(await shortcut({ path: "/stories/42" }, run({ credentialsFrom: "page" }))).toContain('"name": "Pausing"');
+	expect(sent).toHaveLength(1);
+	expect(await shortcut({ path: "/stories/42" }, run({}))).toStartWith("error:");
+	expect(sent).toHaveLength(1);
+});

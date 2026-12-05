@@ -29,6 +29,12 @@ export interface ToolContext {
 	channelId: string;
 	/** The object this turn's transcript lives on (unset on the agent's own page). */
 	boundObject?: string;
+	/**
+	 * An object whose own Credentials this run may sign in with before the agent's: set only for an
+	 * import page's Check first (schedule.ts), whose page names the login its import uses. Never set
+	 * for a turn, so an agent never borrows the logins of the object it works on.
+	 */
+	credentialsFrom?: string;
 	/** Only human-rooted top-level turns may initiate another agent exchange. */
 	allowAsk?: boolean;
 	depth: number;

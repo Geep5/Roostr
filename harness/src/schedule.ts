@@ -767,7 +767,7 @@ async function dispatch(d: Due, me: string, kind: RunKind = "scheduled", why = "
 		if (checkId) {
 			let check: { name: string; value: unknown };
 			try {
-				check = await runToolObject(checkId, { object_id: obj.id }, { agentId: owner?.agentId ?? "", channelId: str(obj.fields, "channel"), boundObject: obj.id, depth: 0, touched: new Set() });
+				check = await runToolObject(checkId, { object_id: obj.id }, { agentId: owner?.agentId ?? "", channelId: str(obj.fields, "channel"), boundObject: obj.id, credentialsFrom: obj.id, depth: 0, touched: new Set() });
 			} catch (err) {
 				const failure = `check failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300);
 				// The run's record lives on the repeat rule; a push-only object has none (and the Error below must still land).

@@ -118,13 +118,22 @@ export async function fileCapabilityHoldup(capability: string, error: string, ct
 // ── Credentials ─────────────────────────────────────────────────
 
 /**
- * The run's agent's credential for `service` (the one named `pick` - its
- * name or id - when given), or why it can't be used; one that is signed out
- * is noted for the run's badge (credential-issues.ts). A run with no agent -
- * an import page's own Check first - uses the credentials its object lists in
- * its Credentials property, as an agent would.
+ * The run's credential for `service` (the one named `pick` - its name or
+ * id - when given), or why it can't be used; one that is signed out is noted
+ * for the run's badge (credential-issues.ts). An import page's own Check
+ * first signs in with the credentials its page lists (`credentialsFrom`),
+ * then with its agent's; a run with no agent uses its object's, as an agent
+ * would; a turn only ever uses its agent's own.
  */
 async function credentialFor(ctx: ToolContext, service: string, pick = ""): Promise<{ ok: true; cred: AgentCredential } | { ok: false; error: string }> {
+	if (ctx.credentialsFrom) {
+		try {
+			return { ok: true, cred: await agentCredential(await fetchObject(ctx.credentialsFrom), service, pick) };
+		} catch (error) {
+			// The page lists none for this service: its agent's, below. One it lists but can't use is the answer.
+			if (!(error instanceof CredentialMissing) || !ctx.agentId) return { ok: false, error: errorText(error) };
+		}
+	}
 	const holder = ctx.agentId || ctx.boundObject || "";
 	try {
 		if (!holder) throw new CredentialMissing("This run has no agent and no object to take a credential from.");
