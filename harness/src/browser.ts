@@ -97,11 +97,12 @@ async function debuggerUrlFor(profile: string, timeoutMs: number, url: string): 
 	throw new Error(`Chrome did not expose a page target${lastError ? `: ${lastError}` : ""}`);
 }
 
-/** A raw CDP connection: one command at a time, one reply per id. */
+/** A raw CDP connection: one command at a time, one reply per id; events go to the `onEvent` listeners. */
 class CdpSocket {
 	private ws: WebSocket;
 	private nextId = 1;
 	private pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (err: Error) => void }>();
+	private listeners: Array<(method: string, params: Record<string, unknown>) => void> = [];
 
 	private constructor(ws: WebSocket) {
 		this.ws = ws;
@@ -116,7 +117,10 @@ class CdpSocket {
 		const socket = new CdpSocket(ws);
 		ws.addEventListener("message", (event) => {
 			const frame = JSON.parse(String(event.data)) as Frame & { id?: number };
-			if (!frame.id) return;
+			if (!frame.id) {
+				if (frame.method) for (const listen of socket.listeners) listen(frame.method, frame.params ?? {});
+				return;
+			}
 			const waiter = socket.pending.get(frame.id);
 			if (!waiter) return;
 			socket.pending.delete(frame.id);
@@ -124,6 +128,10 @@ class CdpSocket {
 			else waiter.resolve(frame.result ?? {});
 		});
 		return socket;
+	}
+
+	onEvent(listen: (method: string, params: Record<string, unknown>) => void): void {
+		this.listeners.push(listen);
 	}
 
 	call<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, timeoutMs = 5_000): Promise<T> {
@@ -181,15 +189,36 @@ function pageTextExpression(): string {
 	return `(() => { const title = document.title || ""; const url = location.href; const body = document.body ? document.body.innerText : ""; return JSON.stringify({ title, url, text: body.slice(0, ${PAGE_TEXT_LIMIT}) }); })()`;
 }
 
+/** A response the page received while it loaded, kept because a tool asked for it by name. */
+export interface CapturedResponse {
+	/** The name it matched: a GraphQL request's `fb_api_req_friendly_name`, else the request's URL. */
+	name: string;
+	url: string;
+	body: string;
+}
+
+const CAPTURE_WAIT_MS = 15_000;
+const CAPTURE_QUIET_MS = 2_000;
+const CAPTURE_BODY_LIMIT = 2_000_000;
+const CAPTURE_TOTAL_LIMIT = 8_000_000;
+
+/** What a request is called for `capture`: the GraphQL operation it runs (Meta's web apps name it in the form body), else its URL. */
+export function requestName(url: string, postData: string): string {
+	return postData.match(/(?:^|&)fb_api_req_friendly_name=([^&]+)/)?.[1] ?? url;
+}
+
 /**
  * Run a JavaScript snippet in a throwaway headless Chrome carrying the
  * credential's session cookies and return the page after it. `arrived` is
  * false when the site sent the page elsewhere (a login wall): the action is
  * then NOT run, and the page returned is where it ended up. `cookies` is
  * every cookie the browser held at the end - a site that refuses a login
- * usually clears its session cookie.
+ * usually clears its session cookie. `capture` names responses to keep while
+ * the page loads (a GraphQL operation's name, or a piece of a URL): the
+ * page waits for one of each (at most 15 s) and returns their bodies -
+ * the data a web app fetches for itself, whatever its private query ids.
  */
-export async function credentialPageAction(cookies: SessionCookie[], url: string, actionJs: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<{ title: string; url: string; text: string; actionResult: string; arrived: boolean; cookies: SessionCookie[] }> {
+export async function credentialPageAction(cookies: SessionCookie[], url: string, actionJs: string, timeoutMs = DEFAULT_TIMEOUT_MS, capture: string[] = []): Promise<{ title: string; url: string; text: string; actionResult: string; arrived: boolean; cookies: SessionCookie[]; captured: CapturedResponse[] }> {
 	const chrome = chromeBinary();
 	if (!chrome) throw new Error("no Chrome/Chromium/Brave binary found");
 	const home = mkdtempSync(join(tmpdir(), "roostr-cdp-home-"));
@@ -208,6 +237,28 @@ export async function credentialPageAction(cookies: SessionCookie[], url: string
 		await cdp.call("Runtime.enable");
 		await cdp.call("Page.enable");
 		await cdp.call("Network.enable");
+		const captured: CapturedResponse[] = [];
+		const kept = new Map<string, { name: string; url: string }>();
+		let capturedBytes = 0;
+		let lastCapture = 0;
+		if (capture.length > 0) {
+			const socket = cdp;
+			socket.onEvent((method, params) => {
+				if (method === "Network.requestWillBeSent") {
+					const request = params.request as { url?: string; postData?: string } | undefined;
+					const name = requestName(request?.url ?? "", request?.postData ?? "");
+					if (capture.some((c) => name === c || (request?.url ?? "").includes(c))) kept.set(String(params.requestId), { name, url: request?.url ?? "" });
+				} else if (method === "Network.loadingFinished" && kept.has(String(params.requestId))) {
+					const hit = kept.get(String(params.requestId))!;
+					socket.call<{ body: string; base64Encoded: boolean }>("Network.getResponseBody", { requestId: params.requestId }).then((got) => {
+						if (got.base64Encoded || got.body.length > CAPTURE_BODY_LIMIT || capturedBytes + got.body.length > CAPTURE_TOTAL_LIMIT) return;
+						capturedBytes += got.body.length;
+						captured.push({ ...hit, body: got.body });
+						lastCapture = Date.now();
+					}, () => {});
+				}
+			});
+		}
 		// Sites refuse a "HeadlessChrome" user agent outright (x.com: 403); present as the Chrome it is.
 		const { userAgent } = await cdp.call<{ userAgent: string }>("Browser.getVersion");
 		await cdp.call("Network.setUserAgentOverride", { userAgent: userAgent.replace("HeadlessChrome", "Chrome") });
@@ -224,10 +275,16 @@ export async function credentialPageAction(cookies: SessionCookie[], url: string
 			actionResult = typeof value === "string" ? value : JSON.stringify(value ?? null);
 		}
 		await sleep(1_000);
+		if (arrived && capture.length > 0) {
+			// One of each asked-for response, then a quiet moment for the rest of its kind (a page loads several).
+			const deadline = Date.now() + CAPTURE_WAIT_MS;
+			while (Date.now() < deadline && !capture.every((c) => captured.some((r) => r.name === c || r.url.includes(c)))) await sleep(250);
+			while (Date.now() < deadline && Date.now() - lastCapture < CAPTURE_QUIET_MS) await sleep(250);
+		}
 		const state = JSON.parse(String(await evaluate(cdp, pageTextExpression()))) as { title: string; url: string; text: string };
 		if (!state.text) state.text = `NO TEXT title=${state.title} url=${state.url} requested=${url}`;
 		const after = (await cdp.call<{ cookies: SessionCookie[] }>("Network.getAllCookies")).cookies;
-		return { ...state, actionResult, arrived, cookies: after };
+		return { ...state, actionResult, arrived, cookies: after, captured };
 	} finally {
 		clearTimeout(timeout);
 		cdp?.close();

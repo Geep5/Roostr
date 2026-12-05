@@ -95,3 +95,20 @@ test("a staging site's copy of the login cookie never stands in for the real one
 	// A parent-domain login cookie is the site's too.
 	expect(serviceCookies([cookie("credentials", "parent", ".example.com")], recipe).map((c) => c.value)).toEqual(["parent"]);
 });
+
+test("Chrome signed in to another Instagram account doesn't replace the credential's", () => {
+	const ig = (name: string, value: string): SessionCookie => ({ name, value, domain: ".instagram.com", path: "/", expires: future, httpOnly: true, secure: true });
+	const fields: Record<string, ValueJSON> = {
+		name: sv("Instagram"),
+		service: sv("instagram"),
+		login_url: sv("https://www.instagram.com/accounts/login/"),
+		session_host: sv("www.instagram.com"),
+		session_cookie: sv("sessionid"),
+		status: sv("needs_auth"),
+		checked_at: iv(2_000),
+		...sessionFields([ig("sessionid", "old"), ig("ds_user_id", "4815162342")], "machine-a", 1_000),
+	};
+	const row: CredentialRow = { id: "cred-ig", name: "Instagram", service: "instagram", account: "", servedBy: "machine-b", status: "needs_auth", auth: "", error: "", fields };
+	expect(passVerdict(row, [ig("sessionid", "new"), ig("ds_user_id", "999")])).toBe("other_account");
+	expect(passVerdict(row, [ig("sessionid", "new"), ig("ds_user_id", "4815162342")])).toBeNull();
+});

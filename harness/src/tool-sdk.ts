@@ -92,7 +92,9 @@ export type CredentialInfo = { ok: true; name: string; service: string; account:
  * credential can't be used) or the browser's. The credential's secrets are
  * blanked out of everything.
  */
-export type CredentialPage = { ok: true; name: string; arrived: boolean; signedOut: boolean; url: string; title: string; text: string; result: string } | { ok: false; unavailable: boolean; error: string };
+export type CredentialPage = { ok: true; name: string; arrived: boolean; signedOut: boolean; url: string; title: string; text: string; result: string; captured: Array<{ name: string; url: string; body: string }> } | { ok: false; unavailable: boolean; error: string };
+/** Responses to keep while the page loads: a GraphQL operation's name (`fb_api_req_friendly_name`) or a piece of a request URL; they come back in `captured`. */
+export type CredentialPageOptions = { capture?: string[] };
 
 /** A request to a credential's own API. */
 export interface CredentialRequest {
@@ -141,7 +143,7 @@ export interface HarnessApi {
 	shell(command: string): Promise<ShellRun>;
 	webPage(url: string): Promise<WebPage>;
 	credential(service: string, pick: string): Promise<CredentialInfo>;
-	credentialPage(service: string, url: string, script: string): Promise<CredentialPage>;
+	credentialPage(service: string, url: string, script: string, options?: CredentialPageOptions): Promise<CredentialPage>;
 	credentialApi(service: string, path: string, request: CredentialRequest): Promise<CredentialAnswer>;
 	credentialAct(service: string, action: string, input: Record<string, unknown>): Promise<CredentialActResult>;
 	credentialSql(service: string, sql: string, options: CredentialSqlOptions): Promise<CredentialSqlResult>;
@@ -170,8 +172,8 @@ export function harnessCalls(send: HarnessSend): HarnessCall {
 export interface RoostrCredentials {
 	/** The agent's credential for `service` (the one `pick` names - its name, id or account - when it has several): its name, account, actions, and whether it signs in with a browser. */
 	get(service: string, pick?: string): Promise<CredentialInfo>;
-	/** Open `url` in a throwaway headless Chrome signed in with that credential, run `script` there (an async function body; what it returns is `result`), and read the page. */
-	page(service: string, url: string, script: string): Promise<CredentialPage>;
+	/** Open `url` in a throwaway headless Chrome signed in with that credential, run `script` there (an async function body; what it returns is `result`), and read the page. `capture` keeps the responses the page fetches while it loads (by GraphQL operation name or URL piece): the data a web app gets for itself. */
+	page(service: string, url: string, script: string, options?: CredentialPageOptions): Promise<CredentialPage>;
 	/** A request to the service's own API (a path on it), signed in with that credential; only for services whose sign-in the harness knows how to send (an extension's `credentialApis`). */
 	api(service: string, path: string, request?: CredentialRequest): Promise<CredentialAnswer>;
 	/** Run one of the credential's actions whose code lives on the harness (an extension's `credentialActions`), with `input` from the tool. */
@@ -402,7 +404,7 @@ export function createRoostr(context: ToolRunContext, touched: Set<string>, harn
 		webPage: (url) => sdkCall(() => harness("webPage", [url])),
 		credentials: {
 			get: (service, pick = "") => sdkCall(() => harness("credential", [service, pick])),
-			page: (service, url, script) => sdkCall(() => harness("credentialPage", [service, url, script])),
+			page: (service, url, script, options) => sdkCall(() => harness("credentialPage", options ? [service, url, script, options] : [service, url, script])),
 			api: (service, path, request = {}) => sdkCall(() => harness("credentialApi", [service, path, request])),
 			act: (service, action, input = {}) => sdkCall(() => harness("credentialAct", [service, action, input])),
 			sql: (service, sql, options = {}) => sdkCall(() => harness("credentialSql", [service, sql, options])),

@@ -30,7 +30,6 @@ import type { SessionCookie } from "./browser";
 import { CREDENTIAL_SEEDS, type CredentialSeed } from "./credentials";
 import { PROMPT_SEEDS, type AgentKindEntry } from "./prompts";
 import { CATALOG, type CatalogEntry } from "./skillmgr";
-import { INSTAGRAM_SERVICE, instagramApi } from "./instagram";
 import { SHORTCUT_SERVICE, shortcutApi } from "./shortcut";
 import type { CredentialAnswer } from "./tool-sdk";
 
@@ -64,7 +63,7 @@ export interface Extension {
 /** Service -> session renewer. */
 export const sessionRenewers: Record<string, SessionRenewer> = {};
 /** Service -> signed API: the built-in ones, then each extension's. */
-export const credentialApis: Record<string, CredentialApi> = { [SHORTCUT_SERVICE]: shortcutApi, [INSTAGRAM_SERVICE]: instagramApi };
+export const credentialApis: Record<string, CredentialApi> = { [SHORTCUT_SERVICE]: shortcutApi };
 /** Service -> action key -> harness-side code. */
 export const credentialActions: Record<string, Record<string, CredentialActionRun>> = {};
 

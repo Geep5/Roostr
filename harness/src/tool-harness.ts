@@ -249,15 +249,18 @@ export function harnessFor(ctx: ToolContext): HarnessServe {
 			const { row, cookies } = found.cred;
 			return { ok: true, name: row.name, service: row.service, account: row.account, actions: actionsOf(row.fields), browserSignIn: cookies.length > 0 };
 		},
-		credentialPage: async ([service, rawUrl, rawScript]) => {
+		credentialPage: async ([service, rawUrl, rawScript, rawOptions]) => {
 			const url = textArg(rawUrl, "url").trim();
 			if (!/^https?:\/\//i.test(url)) throw new Error("url must be absolute http(s)");
 			const script = textArg(rawScript, "script");
+			const wanted = rawOptions && typeof rawOptions === "object" && "capture" in rawOptions ? rawOptions.capture : undefined;
+			if (wanted !== undefined && (!Array.isArray(wanted) || wanted.some((c) => typeof c !== "string" || !c.trim()))) throw new Error("capture must be a list of request names or URL pieces");
+			const capture = (wanted as string[] | undefined) ?? [];
 			const found = await credentialFor(ctx, textArg(service, "service"));
 			if (!found.ok) return { ok: false, unavailable: true, error: found.error };
 			const { row, cookies } = found.cred;
 			if (cookies.length === 0) return { ok: false, unavailable: true, error: `"${row.name}" has no browser sign-in yet - Roostr Pass brings it from Chrome once the person signs in there.` };
-			const page = await credentialPageAction(cookies, url, script).catch((error: unknown) => new Error(errorText(error)));
+			const page = await credentialPageAction(cookies, url, script, undefined, capture).catch((error: unknown) => new Error(errorText(error)));
 			if (page instanceof Error) return { ok: false, unavailable: false, error: page.message };
 			const signedOut = !page.arrived && LOGIN_WALL.test(page.url + page.title);
 			if (signedOut) {
@@ -265,7 +268,8 @@ export function harnessFor(ctx: ToolContext): HarnessServe {
 				await requestCredentialCheck(row.id);
 			}
 			const secrets = secretsOf(found.cred);
-			return { ok: true, name: row.name, arrived: page.arrived, signedOut, url: blankSecrets(page.url, secrets), title: blankSecrets(page.title, secrets), text: blankSecrets(page.text, secrets), result: blankSecrets(page.actionResult, secrets) };
+			const captured = page.captured.map((r) => ({ name: r.name, url: blankSecrets(r.url, secrets), body: blankSecrets(r.body, secrets) }));
+			return { ok: true, name: row.name, arrived: page.arrived, signedOut, url: blankSecrets(page.url, secrets), title: blankSecrets(page.title, secrets), text: blankSecrets(page.text, secrets), result: blankSecrets(page.actionResult, secrets), captured };
 		},
 		credentialApi: async ([service, rawPath, request]) => {
 			const name = textArg(service, "service");
