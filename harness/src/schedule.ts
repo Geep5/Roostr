@@ -13,10 +13,11 @@
  * per occurrence.
  *
  * Dispatch: an object with an agent served here - the one its Repeat picked
- * (`assignee`), else the first it names (`agent`) - gets a framed message in that
- * agent's chat plus one turn, recorded back onto the object with
- * `run_record`; anything else gets a one-line reminder on its own
- * discussion. Scheduler messages carry
+ * (`assignee`), else the first it names (`agent`) - gets a Run (runs.ts):
+ * the plan on its page, a framed scheduler message in its chat and one turn
+ * of the agent answering that chat, then the receipt on its properties; the
+ * run is also recorded onto the object with `run_record`. Anything else gets
+ * a one-line reminder on its own discussion. Scheduler messages carry
  * `origin: "schedule"`, which keeps them out of the watermark path
  * (`pendingMessages`) - the turn is driven explicitly, never by ingestion.
  *
@@ -38,7 +39,7 @@
 
 import { flagAgent } from "./agent-errors";
 import { chatPost, deleteField, fetchObject, guestAgents, mutate, queryAll, setField, str, sv, wasDeleted, type ObjectJSON, type QueryRow, type ValueJSON } from "./api";
-import { addConvBlock, convKey, humanRef, type ConvRef } from "./conv";
+import { addConvBlock, humanRef, type ConvRef } from "./conv";
 import { CREDENTIAL_BADGE, CREDENTIAL_MISSING_BADGE, issuesBadge, parseIssuesBadge, takeCredentialIssues } from "./credential-issues";
 import { agentCredentialIds } from "./credential-objects";
 import { machines, primeServing, servesHere } from "./machine";
@@ -49,6 +50,7 @@ import { isReaction } from "./reactions";
 import { SCORE_WITH_KEY, scoreWithSkill } from "./jev";
 import { runViewActions } from "./view-actions";
 import { relationDefs, savedViewBody, viewRowProps } from "./spacemap";
+import { closeRun, failInterruptedRuns, finishWaitingRuns, openOccurrence, openRun } from "./runs";
 
 /** The object ids a check's result names: a list of `{id}` (or JSON text of one). */
 export function foundIds(value: unknown): string[] {
@@ -61,22 +63,16 @@ export function foundIds(value: unknown): string[] {
 }
 
 export interface ScheduleHost {
-	/** The agent's holistic transcript when this machine serves it; undefined otherwise. */
-	served(agentId: string): Promise<{ agentId: string; conv: ConvRef } | undefined>;
-	/** One scheduler-started turn on the agent's transcript, serialized with its other turns. Resolves to the failure message ("" on success) and the agent's final reply ("" when it ended without one). */
-	turn(agentId: string, systemSuffix: string): Promise<{ error: string; reply: string }>;
-	/** Drop the agent's home transcript and open a new one (its Fresh each run): the transcript the run then posts into. */
-	fresh(agentId: string): Promise<ConvRef>;
+	/** The agent when this machine serves it; undefined otherwise. */
+	served(agentId: string): Promise<{ agentId: string } | undefined>;
+	/**
+	 * One scheduler-started turn: the agent answering the Run's chat (runner.ts
+	 * `answerRun`), serialized with its other turns. Resolves to the failure
+	 * message ("" on success), the agent's final reply ("" when it ended
+	 * without one) and the transcript it ran in (`convKey`).
+	 */
+	turn(agentId: string, runId: string, systemSuffix: string): Promise<{ error: string; reply: string; conversation: string }>;
 }
-
-/**
- * On an agent: each scheduled or push run starts on a new, empty transcript
- * and the last run's is removed - the agent keeps no history of its runs.
- * For work whose state lives on the object it runs (an inbox: everything
- * since its last check), where a growing transcript only costs - tokens to
- * read it, and an object too big to sync.
- */
-export const FRESH_RUNS_KEY = "fresh_runs";
 
 /**
  * The scheduler's own words for a run. The object's Repeat instructions
@@ -303,8 +299,11 @@ async function recurringMine(): Promise<Due[]> {
 /** Wire the host and arm; `serve` calls this once after boot catch-up. */
 export async function startScheduler(h: ScheduleHost): Promise<void> {
 	host = h;
-	// Nothing runs at boot: a Running… mark left by a run this computer was killed in is stale.
-	for (const d of await recurringMine().catch(() => [] as Due[])) {
+	const mine = await recurringMine().catch(() => [] as Due[]);
+	// Nothing runs at boot: a Run left Running is one this computer was stopped in.
+	await failInterruptedRuns(mine.map((d) => d.id), "interrupted: this computer stopped during the run - Retry run continues it while its occurrence is open").catch((err) => console.error("[schedule] interrupted runs:", err instanceof Error ? err.message : err));
+	// Nor is a Running… mark left by a run this computer was killed in.
+	for (const d of mine) {
 		const obj = await fetchObject(d.id).catch(() => null);
 		// A reply posted while this computer was off reads as already seen.
 		if (d.waiting && obj) waitingSeen.set(d.id, newestChat(obj).ts);
@@ -312,6 +311,8 @@ export async function startScheduler(h: ScheduleHost): Promise<void> {
 		// A minute/hour object's run cut off by the restart stays open and would stop it for good
 		// (nothing flags one): finish it, so the next occurrence runs on time.
 		if (obj && subDaily(obj) && d.firedFor === d.next && !d.waiting) await completeOccurrence(d).catch(() => {});
+		// An occurrence completed while this computer was off: its Waiting Run is Done.
+		if (obj) await settleRuns(obj).catch(() => {});
 		// A Run now asked for while this computer was off.
 		if (obj?.fields[RUN_REQUEST_KEY]) await handleRunRequest(obj);
 	}
@@ -444,6 +445,30 @@ export async function clearFinishedStuck(obj: ObjectJSON): Promise<void> {
 	const next = rule["next"]?.intValue;
 	if (next !== undefined && rule["fired_for"]?.intValue === next) return;
 	await deleteField(obj.id, "error");
+}
+
+/** Each object's repeat clock (`next:fired_for`) when its Waiting Runs were last settled: an unchanged clock finishes nothing. */
+const runsSettledAt = new Map<string, string>();
+
+/**
+ * A repeating object changed: its Waiting Runs whose occurrence is no
+ * longer open - the agent's occurrence_complete, a person ticking Done,
+ * Skip this run - are Done now. On the computer that serves it, once per
+ * change of its clock.
+ */
+export async function settleRuns(obj: ObjectJSON): Promise<void> {
+	if (!host) return;
+	const rule = obj.fields["repeat"]?.mapValue?.entries ?? {};
+	const clock = `${rule["next"]?.intValue}:${rule["fired_for"]?.intValue}`;
+	if (runsSettledAt.get(obj.id) === clock || !(await servesHere(obj.id))) return;
+	runsSettledAt.set(obj.id, clock);
+	try {
+		const finished = await finishWaitingRuns(obj);
+		if (finished > 0) console.log(`[schedule] "${str(obj.fields, "name")}" (${obj.id.slice(0, 8)}): ${finished} waiting run(s) done`);
+	} catch (err) {
+		runsSettledAt.delete(obj.id);
+		throw err;
+	}
 }
 
 /**
@@ -608,6 +633,7 @@ export function resetScheduler(): void {
 	pushRetries.clear();
 	running.clear();
 	unservedWritten.clear();
+	runsSettledAt.clear();
 	generation += 1;
 	clearInterval(stuckTimer);
 	stuckTimer = undefined;
@@ -696,13 +722,13 @@ function agentIdsOf(v: ValueJSON | undefined): string[] {
  * The served agent responsible for the object, if any: the one its Repeat
  * editor picked (`assignee`), then its guest list in order.
  */
-async function ownerOf(obj: ObjectJSON): Promise<{ agentId: string; conv: ConvRef } | undefined> {
+async function ownerOf(obj: ObjectJSON): Promise<{ agentId: string } | undefined> {
 	if (!host) return undefined;
 	// The agent the Repeat editor picked (`assignee`) runs it; else the first on the guest list.
 	const candidates = [...new Set([...agentIdsOf(obj.fields["assignee"]), ...agentIdsOf(obj.fields["agent"])])];
 	for (const id of candidates) {
 		const s = await host.served(id);
-		if (s) return s;
+		if (s) return { agentId: s.agentId };
 	}
 	// No agent named at all: there is no default mind to fall back to. Say
 	// so on the object's Error badge (the same honest-error convention as
@@ -764,6 +790,10 @@ async function dispatch(d: Due, me: string, kind: RunKind = "scheduled", why = "
 		const owner = await ownerOf(obj);
 		const checkId = linkIds(obj.fields, "check_first")[0];
 		let finding = "";
+		/** What the check found, as the Run's plan keeps it. */
+		let found = "";
+		/** The occurrence this run is of: a scheduled one, or the open one a person retried. */
+		const occurrence = (kind === "scheduled" || kind === "retry") && d.next >= 0 ? d.next : undefined;
 		if (checkId) {
 			let check: { name: string; value: unknown };
 			try {
@@ -775,6 +805,9 @@ async function dispatch(d: Due, me: string, kind: RunKind = "scheduled", why = "
 				await setField(obj.id, "error", sv(failure));
 				// Completed anyway: the next occurrence is the retry.
 				await completeOccurrence(d);
+				// Its receipt: a Failed Run saying why - no agent worked.
+				const failed = await openRun(obj, owner?.agentId ?? "", occurrence, { instructions: str(obj.fields, INSTRUCTIONS_KEY).trim(), found: "" });
+				await closeRun(failed.id, "Failed", "", failure);
 				console.log(`[schedule] "${name}" (${obj.id.slice(0, 8)}) ${failure}`);
 				return;
 			}
@@ -831,7 +864,8 @@ async function dispatch(d: Due, me: string, kind: RunKind = "scheduled", why = "
 				}
 			}
 			const shown = typeof value === "string" ? value : JSON.stringify(value, null, 1);
-			finding = `Check first (${check.name}) found:\n${shown.length > FINDING_CAP ? `${shown.slice(0, FINDING_CAP)}\n… (cut at ${FINDING_CAP} characters)` : shown}`;
+			found = shown.length > FINDING_CAP ? `${shown.slice(0, FINDING_CAP)}\n… (cut at ${FINDING_CAP} characters)` : shown;
+			finding = `Check first (${check.name}) found:\n${found}`;
 		}
 		if (!owner) {
 			// A push with no agent to tell: the check already did the work.
@@ -877,21 +911,22 @@ async function dispatch(d: Due, me: string, kind: RunKind = "scheduled", why = "
 						? `Retry of "${name}" (${obj.typeKey || "object"}): the occurrence due ${when} never finished, and a person pressed Retry - do it again now, from the start`
 						: `Scheduled occurrence of "${name}" (${obj.typeKey || "object"}), due ${when}`;
 		const shown = instructions.length > INSTRUCTIONS_CAP ? `${instructions.slice(0, INSTRUCTIONS_CAP)}\n… (cut at ${INSTRUCTIONS_CAP} characters)` : instructions;
+		// The Run this run works in: a new one, or the open occurrence's own when this retries it.
+		const opened = await openRun(obj, owner.agentId, occurrence, { instructions, found });
 		const frame = [
 			`${header}. ${finding ? (checkId ? "What its check found, then its Repeat instructions" : "What it holds now, then its Repeat instructions") : "Its Repeat instructions"} follow; ${ending}`,
 			`The object is "${name}" (${obj.typeKey || "object"}, id ${obj.id}); its page is not part of this message - open it with your tools only when the instructions need it.`,
+			`This run is the Run "${opened.name}" (id ${opened.id}): you are answering in its chat, and your final reply is its result.${opened.previous ? ` The run before it: ${opened.previous}` : ""}`,
 			...(finding ? [finding] : []),
 			"Repeat instructions:",
 			shown,
 		].join("\n");
-		// Fresh each run: the run starts on an empty transcript, the last run's removed.
-		const conv = (await fetchObject(owner.agentId).catch(() => null))?.fields[FRESH_RUNS_KEY]?.boolValue ? await host.fresh(owner.agentId) : owner.conv;
-		await postScheduled(conv, frame, d, me);
-		console.log(`[schedule] "${name}" (${obj.id.slice(0, 8)}) → agent ${owner.agentId.slice(0, 8)}`);
+		await postScheduled(humanRef(opened.id), frame, d, me);
+		console.log(`[schedule] "${name}" (${obj.id.slice(0, 8)}) → agent ${owner.agentId.slice(0, 8)} in run ${opened.id.slice(0, 8)}`);
 		takeCredentialIssues(owner.agentId); // a chat turn's leftovers are not this run's
-		const { error, reply } = await host.turn(owner.agentId, kind === "extra" ? RUN_NOW_SUFFIX : kind === "push" ? PUSH_SUFFIX : TURN_SUFFIX);
+		const { error, reply, conversation } = await host.turn(owner.agentId, opened.id, kind === "extra" ? RUN_NOW_SUFFIX : kind === "push" ? PUSH_SUFFIX : TURN_SUFFIX);
 		const blockedBy = takeCredentialIssues(owner.agentId);
-		const run: Record<string, unknown> = { at: Date.now(), machine: me, conversation: convKey(conv) };
+		const run: Record<string, unknown> = { at: Date.now(), machine: me, ...(conversation ? { conversation } : {}) };
 		if (error) run.error = error;
 		else if (blockedBy.length > 0) run.error = issuesBadge(blockedBy);
 		// The run's record lives on the repeat rule: an object run only by pushes has none. Its
@@ -908,13 +943,19 @@ async function dispatch(d: Due, me: string, kind: RunKind = "scheduled", why = "
 			await flagAgent(owner.agentId, issuesBadge(blockedBy));
 		}
 		else await clearRunBadge(obj, true);
-		// The run's answer also lands where the run lives: the object's own
-		// chat, as the agent - its transcript is on the agent's page, so the
-		// object otherwise showed nothing of what its run did.
+		// The run's answer also lands on the object's own chat, as the agent,
+		// with a link to its Run - so the object shows what its run did.
 		if (!error && reply.trim() && obj.id !== owner.agentId) {
-			await chatPost(obj.id, reply, owner.agentId).catch((err) => console.error(`[schedule] posting the run's answer on ${obj.id.slice(0, 8)}:`, err instanceof Error ? err.message : err));
+			await chatPost(obj.id, `${reply.trim()}\n\n🧾 [${opened.name}](/app/object/${opened.id})`, owner.agentId).catch((err) => console.error(`[schedule] posting the run's answer on ${obj.id.slice(0, 8)}:`, err instanceof Error ? err.message : err));
 		}
 		if (subDaily(obj)) await completeOccurrence(d);
+		// The receipt. A day-or-longer occurrence the turn left open keeps its
+		// Run Waiting until it completes (finishWaitingRuns).
+		const failure = error ? `run failed: ${error}` : blockedBy.length > 0 ? issuesBadge(blockedBy) : "";
+		const stillOpen = !failure && occurrence !== undefined && openOccurrence(await fetchObject(obj.id)) === occurrence;
+		await closeRun(opened.id, failure ? "Failed" : stillOpen ? "Waiting" : "Done", reply, failure);
+		// Completed while Waiting was being written (a person ticking Done): finished now, not at its next change.
+		if (stillOpen) await finishWaitingRuns(await fetchObject(obj.id));
 	} finally {
 		turnEnded?.();
 	}

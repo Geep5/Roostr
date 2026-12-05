@@ -16,7 +16,7 @@ import { API, VANISH_LOG_ID, apiFetch, chatPost, deleteField, fetchObject, guest
 import { TEMPLATE_OWN, kindTemplates, seedCatalog } from "./catalog-seeds";
 import { DEFAULT_MODEL, PROMPT_SEEDS } from "./prompts";
 import type { ObjectJSON, ValueJSON } from "./api";
-import { answerChat, publishSystemSnapshot, runTurn } from "./runner";
+import { answerChat, answerRun, publishSystemSnapshot, runTurn } from "./runner";
 import { spawnSubagent } from "./spawn";
 import { migrateLoginInstalls, refreshCredentials, spaceCredential, CREDENTIAL_TYPE } from "./credential-objects";
 import { installShippedCommand } from "./shipped-commands";
@@ -53,7 +53,7 @@ import { agentSubject, agentThread, agentThreadOn, convKey, humanRef, parseConvK
 import { deliverOutbox, pendingInbox, recoverInbox } from "./mailbox";
 import { processInboxMessage } from "./message-turn";
 import { receiveCapabilityRequests, setCapabilityRequestOwner } from "./capability-messages";
-import { arm as armScheduler, checkUnserved, clearFinishedStuck, flagUnservedRepeats, handleRunRequest, settleObject, handleStuckChange, retryUnblockedRuns, RUN_REQUEST_KEY, startScheduler, UNSERVED_BADGE } from "./schedule";
+import { arm as armScheduler, checkUnserved, clearFinishedStuck, flagUnservedRepeats, handleRunRequest, settleObject, settleRuns, handleStuckChange, retryUnblockedRuns, RUN_REQUEST_KEY, startScheduler, UNSERVED_BADGE } from "./schedule";
 import { startGmailPush } from "./gmail-push";
 import { badgeLoginIssues, issuesBadge, takeCredentialIssues } from "./credential-issues";
 import { beginAgentTurn, flagAgent, raisedThisTurn, settleAgentTurn } from "./agent-errors";
@@ -749,20 +749,21 @@ async function serve(): Promise<void> {
 	}
 
 	/**
-	 * A scheduler-started turn on the agent's chat. The framed occurrence is
-	 * already posted (origin-tagged, so no watermark path ever ingests it);
-	 * this waits for the agent's slot rather than queueing a surface, then
-	 * runs one turn. Not human-rooted: no agent_ask. Resolves to the turn's
-	 * failure ("" when clean) and the agent's final reply.
+	 * A scheduler-started turn: the agent answering the Run's chat (its
+	 * framed message already posted there, origin-tagged so no watermark
+	 * path ever ingests it), its progress live there. Waits for the agent's
+	 * slot rather than queueing a surface, then runs one turn. Not
+	 * human-rooted: no agent_ask. Resolves to the turn's failure ("" when
+	 * clean), the agent's final reply and the transcript it ran in.
 	 */
-	async function driveScheduled(s: Served, systemSuffix: string): Promise<{ error: string; reply: string }> {
+	async function driveScheduled(s: Served, runId: string, systemSuffix: string): Promise<{ error: string; reply: string; conversation: string }> {
 		await awaitSlot(s);
-		let reply = "";
-		const error = await withTurn(s, s.conv, async () => {
-			reply = await runTurn(s.agentId, s.conv, { spawn: spawnSubagent, systemSuffix, a2aTurn: true });
-			return reply;
+		let out = { reply: "", conversation: "" };
+		const error = await withTurn(s, humanRef(runId), async () => {
+			out = await answerRun(s.agentId, runId, { spawn: spawnSubagent, systemSuffix, a2aTurn: true });
+			return out.reply;
 		});
-		return { error, reply: error ? "" : reply };
+		return { error, reply: error ? "" : out.reply, conversation: out.conversation };
 	}
 
 	/**
@@ -883,6 +884,8 @@ async function serve(): Promise<void> {
 		if (obj.fields["repeat"]) void armScheduler();
 		// The open run closed (finished, Retried, Skipped): its never-finished badge goes with it.
 		if (obj.fields["repeat"] && !obj.deleted) void clearFinishedStuck(obj).catch((err) => console.error(`[schedule] stuck badge ${obj.id.slice(0, 8)}:`, err instanceof Error ? err.message : err));
+		// Its occurrence completed (occurrence_complete, Done ticked, skipped): its Waiting Run is Done.
+		if (obj.fields["repeat"] && !obj.deleted) void settleRuns(obj).catch((err) => console.error(`[schedule] runs of ${obj.id.slice(0, 8)}:`, err instanceof Error ? err.message : err));
 		// Its repeat or agents changed (or the repeat went): the not-served badge follows.
 		if ((obj.fields["repeat"] || str(obj.fields, "error").startsWith(UNSERVED_BADGE)) && !obj.deleted) void checkUnserved(obj).catch((err) => console.error(`[schedule] unserved check ${obj.id.slice(0, 8)}:`, err instanceof Error ? err.message : err));
 		// Run now, asked for from any device: the computer that serves the object starts it.
@@ -1024,20 +1027,10 @@ async function serve(): Promise<void> {
 			served.set(agentId, one);
 			return one;
 		},
-		turn(agentId, systemSuffix) {
+		turn(agentId, runId, systemSuffix) {
 			const s = served.get(agentId);
-			if (!s) return Promise.resolve({ error: "agent no longer served on this machine", reply: "" });
-			return driveScheduled(s, systemSuffix);
-		},
-		async fresh(agentId) {
-			const s = served.get(agentId);
-			if (!s) throw new Error("agent no longer served on this machine");
-			// Never under a turn still reading the old transcript.
-			await awaitSlot(s);
-			// The whole thread goes (its root and everything under it), so the agent object shrinks too.
-			await mutate("block_remove", { object_id: s.conv.objectId, block_id: s.conv.threadId });
-			s.conv = await agentThread(await fetchObject(agentId));
-			return s.conv;
+			if (!s) return Promise.resolve({ error: "agent no longer served on this machine", reply: "", conversation: "" });
+			return driveScheduled(s, runId, systemSuffix);
 		},
 	});
 	// Push, not polling, for inboxes: new mail runs its inbox object at once.

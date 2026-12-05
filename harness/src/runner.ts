@@ -12,7 +12,8 @@
  */
 
 import { choice, fetchObject, flag, iv, num, queryAll, setField, str, sv, type ObjectJSON } from "./api";
-import { addConvBlock, postTo, type ConvRef } from "./conv";
+import { addConvBlock, agentThreadOn, convKey, humanRef, postTo, type ConvRef } from "./conv";
+import { chatBlocks, ingestedOriginBlocks, ingestIntoChat } from "./surfaces";
 import { objectContext } from "./spacemap";
 import { compactionConfig, doCompact, shouldAutoCompact } from "./compaction";
 import { buildConversationView, estimateAskTokens, estimateTokens, type ConversationView } from "./conversation";
@@ -509,4 +510,25 @@ export async function answerChat(agentId: string, conv: ConvRef, surface: ConvRe
 		live.error(err instanceof Error ? err.message : String(err));
 		throw err;
 	}
+}
+
+/**
+ * A scheduler-started turn on a Run (runs.ts): the agent answering the Run's
+ * chat, as it answers any object's. The scheduler's messages there (`origin:
+ * "schedule"`, never a watermark's) are copied into the agent's transcript
+ * on the Run, once each - as ingestion copies a person's - so a Retry's new
+ * message lands in the same transcript and every Run starts a fresh one.
+ * Resolves to the reply ("" when it said nothing) and the transcript's key.
+ */
+export async function answerRun(agentId: string, runId: string, opts: RunOptions = {}): Promise<{ reply: string; conversation: string }> {
+	const surface = humanRef(runId);
+	const conv = await agentThreadOn(await fetchObject(agentId), runId);
+	const run = await fetchObject(runId);
+	const copied = ingestedOriginBlocks(run, conv);
+	for (const { id, block } of chatBlocks(run, surface)) {
+		const meta = block.content.custom?.meta ?? {};
+		if (meta["origin"] !== "schedule" || copied.has(id)) continue;
+		await ingestIntoChat(conv, surface, meta["author"] || "scheduler", meta["text"] ?? "", id);
+	}
+	return { reply: await answerChat(agentId, conv, surface, opts), conversation: convKey(conv) };
 }

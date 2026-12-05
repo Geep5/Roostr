@@ -25,22 +25,27 @@ afterEach(async () => {
 	await rm(root, { recursive: true, force: true });
 });
 
-/** These tests run no agent with Fresh each run. */
-async function unusedFresh(): Promise<never> {
-	throw new Error("fresh is not expected in this test");
-}
-
 function respond(body: unknown, status = 200): Response {
 	return Response.json(body, { status });
 }
 
-test("a scheduled object fires to the served agent on its guest list", async () => {
+/** A block_add body's text block (the Run's page) or chat message (the scheduler's frame). */
+interface AddedBlock {
+	content: { text?: { text: string; style: number }; custom?: { meta: Record<string, string> } };
+}
+
+/** The block a block_add mutation adds; undefined for any other mutation. */
+const blockOf = (m: Record<string, unknown>): AddedBlock | undefined => (m.action === "block_add" ? (m.block as AddedBlock) : undefined);
+
+/** A turn that ended clean, saying nothing. */
+const QUIET = { error: "", reply: "", conversation: "" };
+
+test("a fired Repeat makes a Run: the plan on its page, the scheduler's message and the turn in its chat, then its receipt", async () => {
 	const now = Date.now();
+	const next = now - 1000;
 	const objectId = "0b6c86a7-7063-4dcd-81d8-3c5707bbeb83";
 	const channelId = "34e8f017-dfd1-4062-abaf-f7574f2b5176";
 	const guestAgentId = "856fcc37-9ad6-43e8-a1d8-5ee236699183";
-	const transcriptObject = "64a59d6f-0000-4000-8000-000000000001";
-	const transcriptThread = "64a59d6f-0000-4000-8000-000000000002";
 	const calls: Array<{ path: string; method: string; body: Record<string, unknown> }> = [];
 	let machine = "";
 	const fetchMock = (async (input, init) => {
@@ -53,7 +58,7 @@ test("a scheduled object fires to the served agent on its guest list", async () 
 			if (body.type === "machine") return respond({ records: [], total: 0 });
 			if (filter?.key === "repeat") {
 				return respond({
-					records: [{ id: objectId, typeKey: "marketing_task", fields: { repeat: { mapValue: { entries: { next: { intValue: now - 1000 } } } } } }],
+					records: [{ id: objectId, typeKey: "marketing_task", fields: { repeat: { mapValue: { entries: { next: { intValue: next } } } } } }],
 					total: 1,
 				});
 			}
@@ -81,42 +86,66 @@ test("a scheduled object fires to the served agent on its guest list", async () 
 			});
 		}
 		if (url.pathname === "/api/mutate") {
-			if (body.action === "occurrence_fire") return respond({ ok: true });
-			if (body.action === "block_add") return respond({ ok: true, id: "message" });
-			if (body.action === "run_record") return respond({ ok: true });
+			if (["occurrence_fire", "block_add", "run_record", "create", "set_field", "chat_post"].includes(String(body.action))) return respond({ ok: true, id: "message" });
 			return respond({ ok: false, error: `unexpected ${String(body.action)}` }, 400);
 		}
 		return respond({ error: `unexpected ${method} ${url.pathname}` }, 404);
 	}) as typeof fetch;
 	globalThis.fetch = fetchMock;
-	const turns: string[] = [];
+	const turns: Array<{ agentId: string; runId: string }> = [];
 	const turnDone = waitForTurnEnd();
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	machine = "test-machine";
 	await startScheduler({
-		fresh: unusedFresh,
 		async served(agentId) {
-			if (agentId !== guestAgentId) return undefined;
-			return { agentId, conv: { objectId: transcriptObject, threadId: transcriptThread } };
+			return agentId === guestAgentId ? { agentId } : undefined;
 		},
-		async turn(agentId) {
-			turns.push(agentId);
-			return { error: "", reply: "Removed 1 tournament that had already started." };
+		async turn(agentId, runId) {
+			turns.push({ agentId, runId });
+			return { error: "", reply: "Removed 1 tournament that had already started.", conversation: `${runId}:__thread__transcript` };
 		},
 	});
 	await turnDone;
-	const schedulerMessages = calls.filter((c) => c.path === "/api/mutate" && c.body.action === "block_add");
-	expect(turns).toEqual([guestAgentId]);
-	// The message goes into the agent's thread on its host object, not at
-	// that object's root and not onto the scheduled object's discussion.
-	expect(schedulerMessages.some((c) => c.body.object_id === transcriptObject && c.body.target_id === transcriptThread && c.body.position === 5)).toBe(true);
-	expect(schedulerMessages.some((c) => c.body.object_id === objectId)).toBe(false);
-	// The run's answer lands on the object's own chat too, as the agent.
-	const answer = calls.find((c) => c.path === "/api/mutate" && c.body.action === "chat_post" && c.body.object_id === objectId);
-	expect(answer?.body.text).toBe("Removed 1 tournament that had already started.");
-	expect(answer?.body.as_author).toBe(guestAgentId);
-	const runs = calls.filter((c) => c.path === "/api/mutate" && c.body.action === "run_record");
-	expect((runs[0]?.body.run as Record<string, unknown>)?.conversation).toBe(`${transcriptObject}:${transcriptThread}`);
+	const mutations = calls.filter((c) => c.path === "/api/mutate").map((c) => c.body);
+	// The space gets the Run type (task layout) and its properties the first time it needs them.
+	expect(mutations.find((m) => m.action === "create" && m.type_key === "type")).toMatchObject({ id: `type-run-${channelId}`, fields: { key: { stringValue: "run" }, layout: { stringValue: "task" } } });
+	expect(mutations.some((m) => m.action === "create" && m.id === `rel-run_status-${channelId}`)).toBe(true);
+	// One Run of the object, its agent's, Running, for this occurrence.
+	const created = mutations.filter((m) => m.action === "create" && m.type_key === "run");
+	expect(created.length).toBe(1);
+	const runId = String(created[0].id);
+	expect(String(created[0].name)).toStartWith("Retweet recent tagged in posts · ");
+	expect(created[0].fields).toMatchObject({
+		channel: { stringValue: channelId },
+		run_of: { valuesValue: { items: [{ linkValue: { targetId: objectId } }] } },
+		run_agent: { valuesValue: { items: [{ linkValue: { targetId: guestAgentId } }] } },
+		run_status: { valuesValue: { items: [{ stringValue: "Running" }] } },
+		run_occurrence: { intValue: next },
+	});
+	// Never on its guest list: deleting a Run must not take an agent only it names (object_agent_cascade).
+	expect(created[0].fields).not.toHaveProperty("agent");
+	// Its page is the plan: the Repeat instructions as they were.
+	const page = mutations.filter((m) => m.object_id === runId).map((m) => blockOf(m)?.content.text?.text).filter(Boolean);
+	expect(page.slice(0, 2)).toEqual(["Plan", "Remove tournaments that already started."]);
+	// The scheduler's message goes into the Run's chat, and the turn is the agent answering there.
+	const frames = mutations.filter((m) => blockOf(m)?.content.custom);
+	expect(frames.length).toBe(1);
+	expect(frames[0]).toMatchObject({ object_id: runId, target_id: "__discussion__" });
+	const frame = blockOf(frames[0])?.content.custom?.meta;
+	expect(frame).toMatchObject({ author: "scheduler", origin: "schedule" });
+	expect(frame?.text).toContain("Remove tournaments that already started.");
+	expect(turns).toEqual([{ agentId: guestAgentId, runId }]);
+	// The run's answer lands on the object's own chat too, as the agent, linking its Run.
+	const answer = mutations.find((m) => m.action === "chat_post" && m.object_id === objectId);
+	expect(String(answer?.text)).toStartWith("Removed 1 tournament that had already started.");
+	expect(String(answer?.text)).toContain(`(/app/object/${runId})`);
+	expect(answer?.as_author).toBe(guestAgentId);
+	expect((mutations.find((m) => m.action === "run_record")?.run as Record<string, unknown>)?.conversation).toBe(`${runId}:__thread__transcript`);
+	// The receipt: the reply, when it finished, Done.
+	const receipt = Object.fromEntries(mutations.filter((m) => m.action === "set_field" && m.object_id === runId).map((m) => [m.key, m.value]));
+	expect(receipt.run_result).toEqual({ stringValue: "Removed 1 tournament that had already started." });
+	expect((receipt.run_finished as { intValue: number }).intValue).toBeGreaterThanOrEqual(now);
+	expect(receipt.run_status).toEqual({ valuesValue: { items: [{ stringValue: "Done" }] } });
 });
 
 test("a scheduled object with no agent gets an error badge and no turn", async () => {
@@ -170,13 +199,12 @@ test("a scheduled object with no agent gets an error badge and no turn", async (
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	machine = "test-machine";
 	await startScheduler({
-		fresh: unusedFresh,
 		async served() {
 			return undefined;
 		},
 		async turn(agentId) {
 			turns.push(agentId);
-			return { error: "", reply: "" };
+			return QUIET;
 		},
 	});
 	await turnDone;
@@ -194,11 +222,6 @@ test("a check result counts as nothing new only when it is empty", () => {
 	for (const empty of [null, undefined, "", "  ", [], {}, "[]", " {} ", "null"]) expect(isEmptyResult(empty)).toBe(true);
 	for (const found of [0, false, "no", [{}], { n: 0 }, "[1]", "nothing new"]) expect(isEmptyResult(found)).toBe(false);
 });
-
-/** The scheduler's message block (postScheduled). */
-interface FrameBlock {
-	content: { custom: { meta: { text: string } } };
-}
 
 /**
  * A minute-repeat object whose Check first links a custom Tool running
@@ -230,7 +253,7 @@ async function checkFirstRun(code: string, withAgent = true): Promise<{ calls: A
 			return respond({
 				id: objectId,
 				typeKey: "task",
-				fields: { name: { stringValue: "Check support inbox" }, ...(withAgent ? { agent: { valuesValue: { items: [{ stringValue: agentId }] } } } : {}), check_first: { valuesValue: { items: [{ linkValue: { targetId: toolId } }] } }, repeat, repeat_instructions: { stringValue: "Triage each new email." } },
+				fields: { channel: { stringValue: "34e8f017-dfd1-4062-abaf-f7574f2b5176" }, name: { stringValue: "Check support inbox" }, ...(withAgent ? { agent: { valuesValue: { items: [{ stringValue: agentId }] } } } : {}), check_first: { valuesValue: { items: [{ linkValue: { targetId: toolId } }] } }, repeat, repeat_instructions: { stringValue: "Triage each new email." } },
 				blocks: [{ id: "b", childrenIds: [], content: { text: { text: "Notes: the support inbox moved in May.", style: 0 } } }],
 				deleted: false,
 				createdAt: now,
@@ -263,20 +286,19 @@ async function checkFirstRun(code: string, withAgent = true): Promise<{ calls: A
 	const turnDone = waitForTurnEnd();
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	await startScheduler({
-		fresh: unusedFresh,
 		async served(id) {
-			return id === agentId ? { agentId, conv: { objectId: agentId, threadId: "thread" } } : undefined;
+			return id === agentId ? { agentId } : undefined;
 		},
 		async turn(id) {
 			turns.push(id);
-			return { error: "", reply: "" };
+			return QUIET;
 		},
 	});
 	await turnDone;
 	return { calls, turns };
 }
 
-test("a check that finds nothing records the run, completes the occurrence and wakes no agent", async () => {
+test("a check that finds nothing records the run, completes the occurrence, wakes no agent and makes no Run", async () => {
 	// The check gets the repeating object's id; [] means nothing new.
 	const { calls, turns } = await checkFirstRun('return input.object_id === "0b6c86a7-7063-4dcd-81d8-3c5707bbeb83" ? [] : ["wrong input"];');
 	expect(turns).toEqual([]);
@@ -284,19 +306,39 @@ test("a check that finds nothing records the run, completes the occurrence and w
 	expect(mutations.find((m) => m.action === "run_record")?.run).toMatchObject({ machine: "test-machine", result: "nothing new" });
 	expect(mutations.some((m) => m.action === "occurrence_complete")).toBe(true);
 	expect(mutations.some((m) => m.action === "block_add")).toBe(false);
+	expect(mutations.some((m) => m.action === "create")).toBe(false);
 });
 
-test("a check that finds something puts it in the turn's frame ahead of the instructions", async () => {
+test("a check that finds something puts it in the turn's frame ahead of the instructions, and in its Run's plan", async () => {
 	const { calls, turns } = await checkFirstRun('return [{ subject: "Refund please" }];');
 	expect(turns).toEqual(["856fcc37-9ad6-43e8-a1d8-5ee236699183"]);
-	const frame = calls.find((c) => c.body.action === "block_add")?.body.block as FrameBlock;
-	const text = frame.content.custom.meta.text;
+	const mutations = calls.filter((c) => c.path === "/api/mutate").map((c) => c.body);
+	const text = mutations.map(blockOf).find((b) => b?.content.custom)?.content.custom?.meta.text ?? "";
 	expect(text).toContain("Check first (check_inbox) found:");
 	expect(text.indexOf("Refund please")).toBeLessThan(text.indexOf("Triage each new email."));
 	// The page is the object, not the run's instructions: it is not sent.
 	expect(text).not.toContain("the support inbox moved in May");
-	// A minute repeat: the scheduler completes the run itself once the turn ends.
+	// Its Run keeps the plan: the instructions, then what the check found.
+	const runId = mutations.find((m) => m.action === "create" && m.type_key === "run")?.id;
+	const page = mutations.filter((m) => m.object_id === runId).map((m) => blockOf(m)?.content.text?.text).filter(Boolean);
+	expect(page.slice(0, 3)).toEqual(["Plan", "Triage each new email.", "What the check found"]);
+	expect(page.some((line) => line?.includes("Refund please"))).toBe(true);
+	// A minute repeat: the scheduler completes the run itself once the turn ends - and its Run is Done.
 	expect(calls.some((c) => c.body.action === "occurrence_complete")).toBe(true);
+	expect(mutations.filter((m) => m.action === "set_field" && m.object_id === runId && m.key === "run_status").pop()?.value).toEqual({ valuesValue: { items: [{ stringValue: "Done" }] } });
+});
+
+test("a Check first that fails makes a Failed Run saying why, and wakes no agent", async () => {
+	const { calls, turns } = await checkFirstRun('throw new Error("inbox unreachable");');
+	expect(turns).toEqual([]);
+	const mutations = calls.filter((c) => c.path === "/api/mutate").map((c) => c.body);
+	const runId = mutations.find((m) => m.action === "create" && m.type_key === "run")?.id;
+	expect(runId).toBeDefined();
+	const receipt = Object.fromEntries(mutations.filter((m) => m.action === "set_field" && m.object_id === runId).map((m) => [m.key, m.value]));
+	expect(receipt.run_status).toEqual({ valuesValue: { items: [{ stringValue: "Failed" }] } });
+	expect(receipt.error).toEqual({ stringValue: expect.stringContaining("inbox unreachable") });
+	// The object's own Error says so too, as before.
+	expect(mutations.some((m) => m.action === "set_field" && m.object_id !== runId && m.key === "error")).toBe(true);
 });
 
 test("an import page (a Check first, no agent) just imports: no 'no agent' error, no reminder, the run recorded", async () => {
@@ -386,12 +428,11 @@ test("a run a login blocked retries itself once that login is fixed - once, sayi
 	}) as typeof fetch;
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	await startScheduler({
-		fresh: unusedFresh,
 		async served(id) {
-			return id === agentId ? { agentId, conv: { objectId: agentId, threadId: "thread" } } : undefined;
+			return id === agentId ? { agentId } : undefined;
 		},
 		async turn() {
-			return { error: "", reply: "" };
+			return QUIET;
 		},
 	});
 
@@ -432,7 +473,7 @@ test("Stuck holds an open run: never flagged as unfinished, and clearing it asks
 	globalThis.fetch = (async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input));
 		const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-		if (url.pathname === "/api/query") return respond({ records: [{ id: objectId, typeKey: "person", fields }], total: 1 });
+		if (url.pathname === "/api/query") return respond(body.type === "run" ? { records: [], total: 0 } : { records: [{ id: objectId, typeKey: "person", fields }], total: 1 });
 		if (url.pathname === "/api/serving") return respond({ [objectId]: { machineId: "test-machine", reason: "pinned", skills: [], candidates: ["test-machine"] } });
 		if (url.pathname === `/api/objects/${objectId}`) return respond({ id: objectId, typeKey: "person", fields, blocks: [], deleted: false, createdAt: 0, updatedAt: 0 });
 		if (url.pathname === "/api/objects/a9c326b4-89e8-4a37-82c0-3d72a0bc1207") return respond({ id: "a9c326b4-89e8-4a37-82c0-3d72a0bc1207", typeKey: "agent", fields: { name: { stringValue: agentName } }, blocks: [], deleted: false, createdAt: 0, updatedAt: 0 });
@@ -445,7 +486,7 @@ test("Stuck holds an open run: never flagged as unfinished, and clearing it asks
 	}) as typeof fetch;
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	await startScheduler({
-		fresh: unusedFresh, async served() { return undefined; }, async turn() { return { error: "", reply: "" }; } });
+		async served() { return undefined; }, async turn() { return QUIET; } });
 
 	expect(await flagStuckRuns()).toBe(0);
 	expect(fields.error).toBeUndefined();
@@ -485,7 +526,7 @@ test("a minute repeat whose run a restart cut off is finished at boot, so it kee
 	globalThis.fetch = (async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input));
 		const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-		if (url.pathname === "/api/query") return respond({ records: [{ id: objectId, typeKey: "page", fields }], total: 1 });
+		if (url.pathname === "/api/query") return respond(body.type === "run" ? { records: [], total: 0 } : { records: [{ id: objectId, typeKey: "page", fields }], total: 1 });
 		if (url.pathname === "/api/serving") return respond({ [objectId]: { machineId: "test-machine", reason: "pinned", skills: [], candidates: ["test-machine"] } });
 		if (url.pathname === `/api/objects/${objectId}`) return respond({ id: objectId, typeKey: "page", fields, blocks: [], deleted: false, createdAt: 0, updatedAt: 0 });
 		if (url.pathname === "/api/mutate") {
@@ -496,7 +537,7 @@ test("a minute repeat whose run a restart cut off is finished at boot, so it kee
 	}) as typeof fetch;
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	await startScheduler({
-		fresh: unusedFresh, async served() { return undefined; }, async turn() { return { error: "", reply: "" }; } });
+		async served() { return undefined; }, async turn() { return QUIET; } });
 	expect(actions).toContain("occurrence_complete");
 });
 
@@ -534,7 +575,7 @@ test("a push run that fails while the store is down is retried until it gets thr
 	globalThis.setTimeout = ((fn: () => void, ms?: number) => realSetTimeout(fn, (ms ?? 0) >= 60_000 ? 5 : ms)) as typeof setTimeout;
 	try {
 		await startScheduler({
-		fresh: unusedFresh, async served() { return undefined; }, async turn() { return { error: "", reply: "" }; } });
+		async served() { return undefined; }, async turn() { return QUIET; } });
 		runNow(objectId, "new mail in grant@");
 		for (let i = 0; i < 100 && errorWrites.length === 0; i++) await Bun.sleep(5);
 		expect(errorWrites[0]).toStartWith("run failed: Unable to connect");
@@ -545,57 +586,6 @@ test("a push run that fails while the store is down is retried until it gets thr
 	} finally {
 		globalThis.setTimeout = realSetTimeout;
 	}
-});
-
-test("an agent with Fresh each run gets a new transcript for every run: the run's message goes there, and a run of an agent without it stays on its transcript", async () => {
-	const objectId = "5dadce02-0000-4000-8000-000000000002";
-	const agentId = "c7581436-0000-4000-8000-000000000003";
-	const oldConv = { objectId: agentId, threadId: "__thread__old" };
-	const newConv = { objectId: agentId, threadId: "__thread__new" };
-	let freshRuns = true;
-	const posts: string[] = [];
-	globalThis.fetch = (async (input, init) => {
-		const url = new URL(input instanceof Request ? input.url : String(input));
-		const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-		if (url.pathname === "/api/query") return respond({ records: [], total: 0 });
-		if (url.pathname === `/api/objects/${objectId}`) {
-			return respond({ id: objectId, typeKey: "task", fields: { name: { stringValue: "Check grant@ inbox" }, agent: { valuesValue: { items: [{ stringValue: agentId }] } }, repeat_instructions: { stringValue: "Triage the new mail." } }, blocks: [], deleted: false, createdAt: 1, updatedAt: 1 });
-		}
-		if (url.pathname === `/api/objects/${agentId}`) {
-			return respond({ id: agentId, typeKey: "agent", fields: freshRuns ? { fresh_runs: { boolValue: true } } : {}, blocks: [], deleted: false, createdAt: 1, updatedAt: 1 });
-		}
-		if (url.pathname === "/api/mutate") {
-			if (body.action === "block_add") posts.push(String(body.target_id));
-			return respond({ ok: true, id: "message" });
-		}
-		return respond({ error: `unexpected ${url.pathname}` }, 404);
-	}) as typeof fetch;
-	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
-	const freshCalls: string[] = [];
-	await startScheduler({
-		async served(id) {
-			return id === agentId ? { agentId, conv: oldConv } : undefined;
-		},
-		async turn() {
-			return { error: "", reply: "" };
-		},
-		async fresh(id) {
-			freshCalls.push(id);
-			return newConv;
-		},
-	});
-	let done = waitForTurnEnd();
-	runNow(objectId, "new mail in grant@");
-	await done;
-	expect(freshCalls).toEqual([agentId]);
-	expect(posts).toEqual([newConv.threadId]);
-
-	freshRuns = false;
-	done = waitForTurnEnd();
-	runNow(objectId, "new mail in grant@");
-	await done;
-	expect(freshCalls).toEqual([agentId]);
-	expect(posts).toEqual([newConv.threadId, oldConv.threadId]);
 });
 
 test("the never-finished badge goes as soon as the open run closes, and stays while it is still open", async () => {
@@ -810,18 +800,16 @@ test("a repeating query's run hands the agent its Repeat picked what it holds no
 	const turnDone = waitForTurnEnd();
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	await startScheduler({
-		fresh: unusedFresh,
 		async served(id) {
-			return { agentId: id, conv: { objectId: `t-${id}`, threadId: "t-thread" } };
+			return { agentId: id };
 		},
 		async turn(id) {
 			turns.push(id);
-			return { error: "", reply: "" };
+			return QUIET;
 		},
 	});
 	await turnDone;
-	const frame = calls.find((c) => c.body.action === "block_add")?.body.block as FrameBlock;
-	const text = frame.content.custom.meta.text;
+	const text = calls.map((c) => blockOf(c.body)).find((b) => b?.content.custom)?.content.custom?.meta.text ?? "";
 	expect(text).toContain('"Needs Attention" holds 2 objects right now, each with its properties:');
 	expect(turns).toEqual([agentId]);
 	expect(text).toContain("- Refund please (email, id email-1) - stage: New; owner: Matcherino Space");
@@ -870,13 +858,12 @@ test("a run with no Repeat instructions does not happen: no turn, its Error says
 	const turnDone = waitForTurnEnd();
 	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
 	await startScheduler({
-		fresh: unusedFresh,
 		async served(id) {
-			return id === agentId ? { agentId: id, conv: { objectId: "t-obj", threadId: "t-thread" } } : undefined;
+			return id === agentId ? { agentId: id } : undefined;
 		},
 		async turn(id) {
 			turns.push(id);
-			return { error: "", reply: "" };
+			return QUIET;
 		},
 	});
 	await turnDone;

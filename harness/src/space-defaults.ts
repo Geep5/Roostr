@@ -27,8 +27,7 @@
  * an Anthropic credential, or an agent of that name, is left as it is.
  */
 
-import { bv, createDefault, fetchObject, iv, lv, ownedSpaces, queryAll, setField, str, sv, type QueryRow } from "./api";
-import { FRESH_RUNS_KEY } from "./schedule";
+import { bv, createDefault, fetchObject, iv, lv, mutate, ownedSpaces, queryAll, setField, str, sv, type QueryRow } from "./api";
 import { CREDENTIAL_TYPE, spaceCredential } from "./credential-objects";
 import { fillCredential } from "./credential-seeds";
 import { COVER_PROPERTIES } from "./covers";
@@ -131,25 +130,12 @@ export async function seedSpaceDefaults(): Promise<{ credentials: number; agents
 }
 
 async function seedSpace(space: { id: string; name: string }, me: string, out: { credentials: number; agents: number }): Promise<void> {
-	// 0. The agent property "Fresh each run" (schedule.ts FRESH_RUNS_KEY), unless the space has it.
-	const freshId = `rel-${FRESH_RUNS_KEY}-${space.id}`;
+	// 0. "Fresh each run" is gone: every run works in its own Run's chat now (runs.ts). The
+	// property this used to seed goes, with its values on agents.
+	const freshId = `rel-fresh_runs-${space.id}`;
+	const fresh = await fetchObject(freshId).catch(() => null);
+	if (fresh && !fresh.deleted) await mutate("delete", { object_id: freshId });
 	const relations = await queryAll({ type: "relation" });
-	if (!relations.some((r) => str(r.fields, "channel") === space.id && str(r.fields, "key") === FRESH_RUNS_KEY) && !(await everMade(freshId))) {
-		await createDefault("Fresh each run", "relation", {
-			channel: sv(space.id),
-			key: sv(FRESH_RUNS_KEY),
-			name: sv("Fresh each run"),
-			description: sv("On an agent: every scheduled or push run starts on an empty transcript, and the last run's is removed. For work whose state lives on the object it runs, like an inbox."),
-			format: sv("checkbox"),
-			iconEmoji: sv("🧹"),
-			hidden: bv(false),
-			readOnly: bv(false),
-			maxCount: iv(0),
-			options: lv([]),
-			bundled: bv(false),
-			system: bv(true),
-		}, freshId);
-	}
 
 	// 0b. The space's Default type: a Page, unless someone already chose one.
 	const spaceFields = (await fetchObject(space.id)).fields;

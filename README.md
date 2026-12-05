@@ -612,10 +612,12 @@ Recurring objects: the engine owns the rule (`repeat` field: `next`,
 the earliest unfired occurrence across the spaces this machine serves,
 re-arming on every `repeat` or `served_by` commit. When it fires it
 commits `occurrence_fire` (refused if another writer got there first), then
-frames the object's body into the chat of the agent on its guest list
-(`agent`, else `assignee`) and runs one turn - recorded on the object with
-`run_record`. An object with no agent on its guest list gets an error, not a
-turn; a person's object still posts a one-line reminder on its discussion.
+makes the occurrence's Run (`run` object, `harness/src/runs.ts`: the plan on
+its page, the receipt in its properties) and runs one turn of the agent on
+its guest list (`agent`, else `assignee`) answering the Run's chat - also
+recorded on the object with `run_record`. An object with no agent on its
+guest list gets an error, not a turn; a person's object still posts a
+one-line reminder on its discussion.
 Agents set and clear the rule with `object_set_repeat` / `object_clear_repeat`
 (the Repeat cell's own actions) and finish an occurrence with
 `occurrence_complete`; a recurring object is never `done`. Missed
