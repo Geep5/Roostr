@@ -60,3 +60,38 @@ test.skipIf(!existsSync(BIN))("an answer written alongside the turn's last tool 
 		daemon.kill();
 	}
 }, 60_000);
+
+/** Two turns back to back on one message: the second has nothing new to answer. */
+const TWICE = `
+const api = await import(${JSON.stringify(join(import.meta.dir, "api.ts"))});
+const conv = await import(${JSON.stringify(join(import.meta.dir, "conv.ts"))});
+const runner = await import(${JSON.stringify(join(import.meta.dir, "runner.ts"))});
+for (const deadline = Date.now() + 30_000; ; await Bun.sleep(100)) {
+	if (await api.queryAll({ type: "agent" }).then(() => true, () => false)) break;
+	if (Date.now() > deadline) throw new Error("the test daemon did not start");
+}
+const { id } = await api.createObject("Sharky Test", "agent", { model: api.lv(["mock"]) });
+await api.chatPost(id, "Retweet recent tagged in posts, and remove old tournaments from Featured.");
+const ref = { objectId: id, threadId: conv.HUMAN_THREAD };
+const first = await runner.runTurn(id, ref);
+const second = await runner.runTurn(id, ref);
+const posted = (await api.fetchObject(id)).blocks.filter((b) => b.content.custom?.contentType === "chat" && b.content.custom.meta?.author === id).length;
+console.log(JSON.stringify({ first, second, posted }));
+`;
+
+test.skipIf(!existsSync(BIN))("a turn woken after its message was already answered ends quietly, without asking the model", async () => {
+	const port = freePort();
+	const env = { ...process.env, GLON_DATA: root, GLON_API: `http://127.0.0.1:${port}`, GLON_RECORDS: "1" };
+	const daemon = Bun.spawn([BIN, "serve", String(port)], { env, stdout: "ignore", stderr: "ignore" });
+	try {
+		const turn = Bun.spawn(["bun", "-e", TWICE], { env, stdout: "pipe", stderr: "pipe" });
+		const [out, err, code] = await Promise.all([new Response(turn.stdout).text(), new Response(turn.stderr).text(), turn.exited]);
+		expect(code, err).toBe(0);
+		const { first, second, posted } = JSON.parse(out.trim().split("\n").pop() ?? "{}") as { first: string; second: string; posted: number };
+		expect(first).not.toBe("");
+		expect(second).toBe("");
+		expect(posted).toBe(1);
+	} finally {
+		daemon.kill();
+	}
+}, 60_000);

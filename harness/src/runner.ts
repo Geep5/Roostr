@@ -398,6 +398,11 @@ export async function runTurn(agentId: string, ref: ConvRef, opts: RunOptions = 
 		}
 
 		if (view.turns.length === 0) return "";
+		// Nothing said since the agent's last reply: a wake whose message an earlier turn already
+		// answered (two Repeats firing together - the first turn did both). There is nothing to
+		// answer, and a request ending on the agent's own words is refused ("does not support
+		// assistant message prefill"), which failed the second run.
+		if (iter === 0 && view.turns[view.turns.length - 1].role === "assistant") return "";
 
 		// Genesis: the first turn of this conversation, or the first since an
 		// important property changed, opens with the agent reading itself,
