@@ -557,10 +557,15 @@ export async function loadSharedSpaces(identity: Identity, gone: ReadonlyMap<str
 		if (!entry.key || !/^[0-9a-f]{64}$/i.test(entry.key) || !Number.isSafeInteger(entry.keyId ?? 1) || (entry.keyId ?? 1) < 1) continue;
 		const writers = new Set<string>([entry.owner ?? myPk]);
 		let memberCount = 0;
+		// A space whose object is not here yet (its key just arrived, from the keyring backup or an
+		// invite) is read from its own stream: that stream is where its object, members included, lives.
+		let local = false;
 		try {
-			const obj = (await (await apiFetch(`${API}/api/objects/${spaceId}`)).json()) as {
+			const res = await apiFetch(`${API}/api/objects/${spaceId}`);
+			const obj = (await res.json()) as {
 				fields?: Record<string, { valuesValue?: { items?: Array<{ mapValue?: { entries?: Record<string, { stringValue?: string }> } }> } }>;
 			};
+			local = res.ok && obj.fields !== undefined;
 			const items = obj.fields?.["members"]?.valuesValue?.items ?? [];
 			for (const item of items) {
 				const entries = item.mapValue?.entries ?? {};
@@ -573,9 +578,9 @@ export async function loadSharedSpaces(identity: Identity, gone: ReadonlyMap<str
 				}
 			}
 		} catch {
-			/* space object not local (yet) - imported spaces start this way */
+			/* store unreachable: treated as not local */
 		}
-		if (memberCount === 0 && !entry.owner) continue; // personal space - self path
+		if (local && memberCount === 0 && !entry.owner) continue; // personal space - self path
 		out.set(spaceId, {
 			spaceId,
 			keyHex: entry.key,
