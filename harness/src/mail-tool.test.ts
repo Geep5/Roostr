@@ -48,11 +48,11 @@ test("the text part comes from the HTML when none is given, links kept", () => {
 	expect(htmlToText('<style>p{}</style><h1>Dec 6</h1><p>A &amp; B <a href="https://roostr.space/app/object/x">Open in Roostr</a></p><p>Next</p>')).toBe("Dec 6\nA & B Open in Roostr (https://roostr.space/app/object/x)\nNext");
 });
 
-function files(html: string, image?: Uint8Array): MailArgs {
+function files(content: string, image?: Uint8Array, format: "html" | "markdown" = "html"): MailArgs {
 	const dir = mkdtempSync(join(tmpdir(), "mail-test-"));
-	writeFileSync(join(dir, "d.html"), html);
+	writeFileSync(join(dir, "d.body"), content);
 	if (image) writeFileSync(join(dir, "s.jpg"), image);
-	return { as: "grant@matcherino.com", to: ["grant@matcherino.com"], cc: [], subject: "s", html: join(dir, "d.html"), inline: [{ cid: "s", path: join(dir, "s.jpg") }] };
+	return { as: "grant@matcherino.com", to: ["grant@matcherino.com"], cc: [], subject: "s", body: { format, path: join(dir, "d.body") }, inline: image || format === "html" ? [{ cid: "s", path: join(dir, "s.jpg") }] : [] };
 }
 
 test("it refuses a missing image, a message over the size cap, and HTML Gmail would clip", () => {
@@ -64,10 +64,25 @@ test("it refuses a missing image, a message over the size cap, and HTML Gmail wo
 	expect(raw).toContain(Buffer.from("Hi").toString("base64").slice(0, 2));
 });
 
+test("--markdown is sent as styled HTML with the Markdown itself as the text part", () => {
+	const md = "# 🐓 Matcherino\n\n![chart](cid:s)\n\n> **them:** hi";
+	const raw = composeMail(files(md, png, "markdown"));
+	const part = (type: string) => Buffer.from(raw.split(`Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`)[1].split("\r\n\r\n")[0].replaceAll("\r\n", ""), "base64").toString("utf8");
+	expect(part("text/plain")).toBe(md);
+	expect(part("text/html")).toContain('<h1 style="');
+	expect(part("text/html")).toContain('<img src="cid:s" alt="chart" width="560"');
+	expect(raw).toContain("Content-ID: <s>");
+	// The cid checks hold for Markdown too.
+	expect(() => composeMail(files("![x](cid:nope)", undefined, "markdown"))).toThrow("cid:nope but no --inline image");
+});
+
 test("arguments: required ones, recipients checked, inline images as cid=path", () => {
 	const ok = parseMailArgs(["--as", "grant@matcherino.com", "--to", "grant@matcherino.com, kim@x.com", "--subject", "S", "--html", "/tmp/d.html", "--inline", "a=/tmp/a.jpg", "--inline", "b.2=/tmp/b.png"]);
-	expect(ok).toEqual({ as: "grant@matcherino.com", to: ["grant@matcherino.com", "kim@x.com"], cc: [], subject: "S", html: "/tmp/d.html", text: undefined, inline: [{ cid: "a", path: "/tmp/a.jpg" }, { cid: "b.2", path: "/tmp/b.png" }] });
+	expect(ok).toEqual({ as: "grant@matcherino.com", to: ["grant@matcherino.com", "kim@x.com"], cc: [], subject: "S", body: { format: "html", path: "/tmp/d.html" }, text: undefined, inline: [{ cid: "a", path: "/tmp/a.jpg" }, { cid: "b.2", path: "/tmp/b.png" }] });
+	expect(parseMailArgs(["--as", "g@m.com", "--to", "a@b.com", "--subject", "S", "--markdown", "/tmp/d.md"])).toMatchObject({ body: { format: "markdown", path: "/tmp/d.md" } });
 	const error = (argv: string[]) => (parseMailArgs(argv) as { error: string }).error;
+	expect(error(["--as", "g@m.com", "--to", "a@b.com", "--subject", "S"])).toContain("exactly one of --markdown");
+	expect(error(["--as", "g@m.com", "--to", "a@b.com", "--subject", "S", "--html", "/a", "--markdown", "/b"])).toContain("exactly one of --markdown");
 	const base = ["--as", "g@m.com", "--subject", "S", "--html", "/d.html"];
 	expect(error(base)).toContain("--to is required");
 	expect(error([...base, "--to", "not-an-email"])).toContain('"not-an-email" is not an email address');

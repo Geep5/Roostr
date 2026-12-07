@@ -1,23 +1,27 @@
 #!/usr/bin/env bun
 /**
- * Send an HTML email with inline images from a Google account Roostr holds,
- * for agents whose reports should be seen, not just read (the daily digest
- * with screenshots of the objects it names). Run as `roostr-mail`
- * (harness/bin, linked into ~/.local/bin by the harness):
+ * Send an email with inline images from a Google account Roostr holds, for
+ * agents whose reports should read well (the daily digest). Run as
+ * `roostr-mail` (harness/bin, linked into ~/.local/bin by the harness):
  *
  *   roostr-mail --as <account> --to <a@x,b@y> [--cc <emails>] --subject <s>
- *     --html <file.html> [--text <file.txt>] [--inline <cid>=<image path>]...
+ *     (--markdown <file.md> | --html <file.html>) [--text <file.txt>]
+ *     [--inline <cid>=<image path>]...
  *
- * The HTML shows an image as `<img src="cid:<cid>">`; each one rides along as
- * a part of the message (multipart/related), which Gmail displays in place -
- * it strips `data:` images, and nothing is uploaded anywhere. Without
- * --text the plain-text part is made from the HTML. The message goes to
- * exactly the --to/--cc addresses, sent by `gws-as <account>` (Gmail's raw
- * upload). Prints {"id"} or {"error"} with exit 1.
+ * --markdown is written as an email-safe HTML page (mail-markdown.ts) and
+ * sent with the Markdown itself as the plain-text part; --html is sent as
+ * written, its text part made from it. Either shows an image by its cid
+ * (`![alt](cid:x)`, `<img src="cid:x">`); each rides along as a part of
+ * the message (multipart/related), which Gmail displays in place - it
+ * strips `data:` images, and nothing is uploaded anywhere. --text replaces
+ * the plain-text part. The message goes to exactly the --to/--cc
+ * addresses, sent by `gws-as <account>` (Gmail's raw upload). Prints
+ * {"id"} or {"error"} with exit 1.
  */
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { markdownEmail } from "./mail-markdown";
 
 /** Gmail takes 25 MB a message; stay well under it. */
 export const MAX_MESSAGE_BYTES = 20 * 1024 * 1024;
@@ -27,14 +31,15 @@ export const MAX_HTML_BYTES = 100 * 1024;
 const IMAGE_TYPES: Readonly<Record<string, string>> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 const EMAIL = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
 const CID = /^[A-Za-z0-9._-]+$/;
-const USAGE = "Usage: roostr-mail --as <account> --to <emails> [--cc <emails>] --subject <s> --html <file.html> [--text <file.txt>] [--inline <cid>=<image path>]...";
+const USAGE = "Usage: roostr-mail --as <account> --to <emails> [--cc <emails>] --subject <s> (--markdown <file.md> | --html <file.html>) [--text <file.txt>] [--inline <cid>=<image path>]...";
 
 export interface MailArgs {
 	as: string;
 	to: string[];
 	cc: string[];
 	subject: string;
-	html: string;
+	/** The message's words: HTML sent as written, or Markdown made into HTML. */
+	body: { format: "html" | "markdown"; path: string };
 	text?: string;
 	inline: Array<{ cid: string; path: string }>;
 }
@@ -56,7 +61,7 @@ export function parseMailArgs(argv: string[]): MailArgs | { error: string } {
 	const inline: MailArgs["inline"] = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (!["--as", "--to", "--cc", "--subject", "--html", "--text", "--inline"].includes(a)) return { error: `Unexpected ${a}. ${USAGE}` };
+		if (!["--as", "--to", "--cc", "--subject", "--html", "--markdown", "--text", "--inline"].includes(a)) return { error: `Unexpected ${a}. ${USAGE}` };
 		const value = argv[i + 1];
 		if (value === undefined || value.startsWith("--")) return { error: `${a} needs a value.` };
 		i++;
@@ -70,7 +75,8 @@ export function parseMailArgs(argv: string[]): MailArgs | { error: string } {
 		} else if (got[a.slice(2)] !== undefined) return { error: `${a} is given twice.` };
 		else got[a.slice(2)] = value;
 	}
-	for (const need of ["as", "to", "subject", "html"]) if (!got[need]) return { error: `--${need} is required. ${USAGE}` };
+	for (const need of ["as", "to", "subject"]) if (!got[need]) return { error: `--${need} is required. ${USAGE}` };
+	if ((got.html === undefined) === (got.markdown === undefined)) return { error: `Give the message as exactly one of --markdown <file.md> or --html <file.html>. ${USAGE}` };
 	if (!EMAIL.test(got.as)) return { error: `--as: "${got.as}" is not an email address.` };
 	const to = emails("--to", got.to);
 	if ("error" in to) return to;
@@ -78,7 +84,8 @@ export function parseMailArgs(argv: string[]): MailArgs | { error: string } {
 	if ("error" in cc) return cc;
 	if (to.length === 0) return { error: "--to needs at least one address." };
 	if (/[\r\n]/.test(got.subject)) return { error: "--subject must be one line." };
-	return { as: got.as, to, cc, subject: got.subject, html: expand(got.html), text: got.text ? expand(got.text) : undefined, inline };
+	const body = got.markdown !== undefined ? { format: "markdown" as const, path: expand(got.markdown) } : { format: "html" as const, path: expand(got.html) };
+	return { as: got.as, to, cc, subject: got.subject, body, text: got.text ? expand(got.text) : undefined, inline };
 }
 
 export interface MailContent {
@@ -169,9 +176,10 @@ export function composeMail(args: MailArgs): string {
 			throw new Error(`No ${what} file at ${path}.`);
 		}
 	};
-	const html = read(args.html, "--html").toString("utf8");
+	const source = read(args.body.path, `--${args.body.format}`).toString("utf8");
+	const html = args.body.format === "markdown" ? markdownEmail(source, args.subject) : source;
 	if (Buffer.byteLength(html) > MAX_HTML_BYTES) throw new Error(`The HTML is ${(Buffer.byteLength(html) / 1024).toFixed(0)} KB; Gmail clips HTML past ~102 KB. Keep it under ${MAX_HTML_BYTES / 1024} KB (images go by cid and don't count).`);
-	const text = args.text ? read(args.text, "--text").toString("utf8") : htmlToText(html);
+	const text = args.text ? read(args.text, "--text").toString("utf8") : args.body.format === "markdown" ? source : htmlToText(html);
 	const images = args.inline.map(({ cid, path }) => {
 		const mime = IMAGE_TYPES[extname(path).toLowerCase()];
 		if (!mime) throw new Error(`--inline ${cid}: ${path} is not a .png, .jpg, .gif or .webp image.`);

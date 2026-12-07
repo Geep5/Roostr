@@ -35,10 +35,11 @@ export interface MdBlock {
 /**
  * Inline markdown → plain text + marks. One pass, left to right; a span's
  * inside is parsed again, so `**[x](u)**` is a bold link. `_x_` counts only
- * between non-word characters, so snake_case and emails are left alone.
+ * between non-word characters (an @ isn't one), so snake_case, emails and
+ * @_handles_ are left alone.
  */
 export function inlineMarks(src: string): { text: string; marks: Mark[] } {
-	const TOKEN = /\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])/g;
+	const TOKEN = /\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*([^*\s][^*]*?)\*|(?<![\w@])_([^_\s][^_]*?)_(?![\w])/g;
 	let text = "";
 	const marks: Mark[] = [];
 	let last = 0;

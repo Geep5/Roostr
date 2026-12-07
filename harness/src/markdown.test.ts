@@ -33,8 +33,8 @@ test("inline markdown becomes marks on plain text", () => {
 	]);
 });
 
-test("underscores inside words, emails and lone asterisks are left as text", () => {
-	for (const s of ["snake_case_name", "first_last@mail.com", "5 * 3 = 15", "price*"]) {
+test("underscores inside words, emails, @handles and lone asterisks are left as text", () => {
+	for (const s of ["snake_case_name", "first_last@mail.com", "5 * 3 = 15", "price*", "Kimbel (@_kimbelfarwell_)"]) {
 		expect(inlineMarks(s)).toEqual({ text: s, marks: [] });
 	}
 	expect(inlineMarks("an _emphasised_ word").marks).toEqual([{ from: 3, to: 13, type: MARK.italic }]);
