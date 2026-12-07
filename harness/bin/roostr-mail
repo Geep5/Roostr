@@ -1,0 +1,6 @@
+#!/bin/sh
+# roostr-mail for Roostr agents: harness/scripts/mail.ts (usage there).
+# Shipped with the harness (harness/bin/roostr-mail) and linked into
+# ~/.local/bin, so a pull updates it.
+here=$(dirname "$(readlink -f "$0")")
+exec bun "$here/../scripts/mail.ts" "$@"

@@ -53,7 +53,7 @@ export interface SessionCookie {
 	sameSite?: string;
 }
 
-async function sleep(ms: number): Promise<void> {
+export async function sleep(ms: number): Promise<void> {
 	await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -98,7 +98,7 @@ async function debuggerUrlFor(profile: string, timeoutMs: number, url: string): 
 }
 
 /** A raw CDP connection: one command at a time, one reply per id; events go to the `onEvent` listeners. */
-class CdpSocket {
+export class CdpSocket {
 	private ws: WebSocket;
 	private nextId = 1;
 	private pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (err: Error) => void }>();
@@ -162,7 +162,7 @@ class CdpSocket {
 	}
 }
 
-async function evaluate(cdp: CdpSocket, expression: string, asyncBody = false): Promise<unknown> {
+export async function evaluate(cdp: CdpSocket, expression: string, asyncBody = false): Promise<unknown> {
 	const source = asyncBody ? `(async () => {\n${expression}\n})()` : expression;
 	const out = await cdp.call<{ result?: { value?: unknown; description?: string }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression: source, returnByValue: true, awaitPromise: asyncBody }, asyncBody ? 30_000 : 5_000);
 	if (out.exceptionDetails) {
@@ -174,7 +174,7 @@ async function evaluate(cdp: CdpSocket, expression: string, asyncBody = false): 
 	return `EVAL EMPTY ${JSON.stringify(out)}`;
 }
 
-async function waitFor(cdp: CdpSocket, expression: string, timeoutMs: number, label: string): Promise<unknown> {
+export async function waitFor(cdp: CdpSocket, expression: string, timeoutMs: number, label: string): Promise<unknown> {
 	const deadline = Date.now() + timeoutMs;
 	let last: unknown;
 	while (Date.now() < deadline) {
@@ -208,22 +208,19 @@ export function requestName(url: string, postData: string): string {
 }
 
 /**
- * Run a JavaScript snippet in a throwaway headless Chrome carrying the
- * credential's session cookies and return the page after it. `arrived` is
- * false when the site sent the page elsewhere (a login wall): the action is
- * then NOT run, and the page returned is where it ended up. `cookies` is
- * every cookie the browser held at the end - a site that refuses a login
- * usually clears its session cookie. `capture` names responses to keep while
- * the page loads (a GraphQL operation's name, or a piece of a URL): the
- * page waits for one of each (at most 15 s) and returns their bodies -
- * the data a web app fetches for itself, whatever its private query ids.
+ * Run `work` against a throwaway headless Chrome (its own temp HOME and
+ * profile, deleted afterwards) through a CDP page socket with Runtime and
+ * Page enabled. Chrome is killed after `timeoutMs` whatever `work` is doing.
+ * `gpu` gives pages WebGL (software-rendered, SwiftShader) for apps that
+ * draw on a canvas, like Roostr's own web app; otherwise the GPU is off.
  */
-export async function credentialPageAction(cookies: SessionCookie[], url: string, actionJs: string, timeoutMs = DEFAULT_TIMEOUT_MS, capture: string[] = []): Promise<{ title: string; url: string; text: string; actionResult: string; arrived: boolean; cookies: SessionCookie[]; captured: CapturedResponse[] }> {
+export async function withHeadlessChrome<T>(timeoutMs: number, work: (cdp: CdpSocket) => Promise<T>, gpu = false): Promise<T> {
 	const chrome = chromeBinary();
 	if (!chrome) throw new Error("no Chrome/Chromium/Brave binary found");
 	const home = mkdtempSync(join(tmpdir(), "roostr-cdp-home-"));
 	const profile = join(home, "profile");
-	const args = ["--headless=new", "--disable-gpu", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--metrics-recording-only", "--no-first-run", "--no-default-browser-check", ...THROWAWAY_STORE, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, "about:blank"];
+	const graphics = gpu ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader"] : ["--disable-gpu"];
+	const args = ["--headless=new", ...graphics, "--disable-background-networking", "--disable-component-update", "--disable-sync", "--metrics-recording-only", "--no-first-run", "--no-default-browser-check", ...THROWAWAY_STORE, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, "about:blank"];
 	// stderr is not read: a pipe nobody drains can stall a chatty Chrome.
 	const proc: ChildProcess = spawn(chrome, args, { stdio: "ignore", env: { ...process.env, HOME: home } });
 	const exited = new Promise((resolve) => proc.once("exit", resolve));
@@ -236,6 +233,31 @@ export async function credentialPageAction(cookies: SessionCookie[], url: string
 		cdp = await CdpSocket.open(await debuggerUrlFor(profile, timeoutMs, "about:blank"));
 		await cdp.call("Runtime.enable");
 		await cdp.call("Page.enable");
+		return await work(cdp);
+	} finally {
+		clearTimeout(timeout);
+		cdp?.close();
+		spawn("pkill", ["-TERM", "-P", String(proc.pid ?? "")], { stdio: "ignore" });
+		proc.kill();
+		// Chrome keeps writing its profile while it shuts down; delete after it exits.
+		await exited;
+		rmSync(home, { recursive: true, force: true });
+	}
+}
+
+/**
+ * Run a JavaScript snippet in a throwaway headless Chrome carrying the
+ * credential's session cookies and return the page after it. `arrived` is
+ * false when the site sent the page elsewhere (a login wall): the action is
+ * then NOT run, and the page returned is where it ended up. `cookies` is
+ * every cookie the browser held at the end - a site that refuses a login
+ * usually clears its session cookie. `capture` names responses to keep while
+ * the page loads (a GraphQL operation's name, or a piece of a URL): the
+ * page waits for one of each (at most 15 s) and returns their bodies -
+ * the data a web app fetches for itself, whatever its private query ids.
+ */
+export async function credentialPageAction(cookies: SessionCookie[], url: string, actionJs: string, timeoutMs = DEFAULT_TIMEOUT_MS, capture: string[] = []): Promise<{ title: string; url: string; text: string; actionResult: string; arrived: boolean; cookies: SessionCookie[]; captured: CapturedResponse[] }> {
+	return withHeadlessChrome(timeoutMs, async (cdp) => {
 		await cdp.call("Network.enable");
 		const captured: CapturedResponse[] = [];
 		const kept = new Map<string, { name: string; url: string }>();
@@ -285,15 +307,7 @@ export async function credentialPageAction(cookies: SessionCookie[], url: string
 		if (!state.text) state.text = `NO TEXT title=${state.title} url=${state.url} requested=${url}`;
 		const after = (await cdp.call<{ cookies: SessionCookie[] }>("Network.getAllCookies")).cookies;
 		return { ...state, actionResult, arrived, cookies: after, captured };
-	} finally {
-		clearTimeout(timeout);
-		cdp?.close();
-		spawn("pkill", ["-TERM", "-P", String(proc.pid ?? "")], { stdio: "ignore" });
-		proc.kill();
-		// Chrome keeps writing its profile while it shuts down; delete after it exits.
-		await exited;
-		rmSync(home, { recursive: true, force: true });
-	}
+	});
 }
 
 /** Every cookie a saved Chrome profile holds, decrypted by a headless Chrome on it. Returns after that Chrome has exited, so the caller may delete the profile. */
