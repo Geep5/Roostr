@@ -203,7 +203,9 @@ channel_keys_read :: proc() -> json.Value {
 	_ = os.fchmod(file, {.Read_User, .Write_User})
 	data, rerr := os.read_entire_file(file, context.temp_allocator)
 	if rerr != nil do return nil
-	parsed, perr := json.parse(data, allocator = context.temp_allocator)
+	// Integers stay integers: every key write re-serializes the other entries,
+	// and the app's keyring parser refuses `"keyId": 1.0`.
+	parsed, perr := json.parse(data, parse_integers = true, allocator = context.temp_allocator)
 	if perr != nil do return nil
 	return parsed
 }

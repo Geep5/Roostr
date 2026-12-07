@@ -556,7 +556,19 @@ exports, encrypts (`pack.ts`), uploads to Blossom, announces, then NIP-09
 deletes its own 1081/1082 with seq <= the previous pack's cursor and the
 previous pack blob.
 
-Test: `harness/src/recordsync.test.ts` (local RoostrRelay + Blossom, three
+Space keys (`harness/src/space-keys.ts`, over the same relay connection):
+the account's keyring backup (kind 30078, `d` = roostr-keyring, the key
+file NIP-44 to itself) goes out at start and whenever the file changes,
+always newer than the last one seen; another device's is merged (a missing
+space is added, a newer keyId replaces, a vanished space stays out) and
+answered with ours when it lacks a key held here. That is how a space
+shared or re-keyed on one device opens on the others. The administrator
+also publishes the allowlist (kind 30100) and gift-wraps each member the
+current key once per keyId; wraps addressed here import keys and keep join
+requests. A stream cursor is stored with its stream (`stream`): a re-keyed
+space is a new stream, read from its start.
+
+Test: `harness/src/recordsync.test.ts` (local RoostrRelay + Blossom, four
 daemons, `GLON_ODIN_BIN` / `ROOSTR_RELAY_BIN` or built from source).
 
 Open: cursors and packs use the first relay only; stamps carry the
@@ -564,7 +576,9 @@ daemon's local `devices.json` index (no shared device table yet; merge
 still converges on ties by canonical bytes) and the signer is not checked
 against it; the relay honours retention deletes only for the builder's own
 events (other members' patches stay); tombstones are not dropped after 30
-days; keyrings are not synced by record mode (the legacy keyring event).
+days; a device that starts reading a re-keyed space before the
+administrator's first pack of its new stream gets only the edits made
+since the re-key.
 
 ### Record mode (Rust replica, `roostr-records`, off by default)
 

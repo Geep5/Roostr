@@ -30,6 +30,9 @@
  * in legacy mode: this computer's frames out, other devices' frames into
  * the store, under this identity's key or the owning shared space's.
  *
+ * Space keys - the keyring backup that carries them between this account's
+ * devices, the allowlist, invites and wraps - ride it too (space-keys.ts).
+ *
  * Cursors are per relay: only the first configured relay carries record
  * sync (its seqs are that relay's numbering).
  */
@@ -39,6 +42,7 @@ import { API, apiFetch, subscribe } from "./api";
 import { blossomServer, deleteBlob, download, sha256Hex, upload } from "./blossom";
 import { servesHere } from "./machine";
 import { blindObjectId, blindShared, EphemeralBridge, loadIdentity, loadSharedSpaces, loadSpaceMap, localVanished, type Identity, type SharedSpace } from "./nostrsync";
+import { SpaceKeys } from "./space-keys";
 import { decryptPack, encryptPack } from "./pack";
 import { CursorRelay, type CursorFilter, type SeqEvent } from "./relay-cursor";
 
@@ -148,6 +152,8 @@ interface ExportedPack {
 interface StoredCursor {
 	relay: string;
 	cursor: number;
+	/** The stream it counts in: a re-keyed space is a new stream, read from its start. Absent on cursors saved before. */
+	stream?: string;
 }
 
 /**
@@ -226,6 +232,8 @@ export class RecordSync {
 	private ephemeralSub: string | null = null;
 	/** The space tags `ephemeralSub` listens to. */
 	private ephemeralTags = "";
+	/** Keyring backup, allowlist, invites and wraps (space-keys.ts) over this relay connection. */
+	private readonly keys: SpaceKeys;
 
 	constructor(id: Identity, config: RecordSyncConfig) {
 		this.id = id;
@@ -239,10 +247,27 @@ export class RecordSync {
 			const result = await this.relay.publish(event);
 			if (!result.ok) throw new Error(result.message);
 		});
+		this.keys = new SpaceKeys(
+			id,
+			{
+				publish: async (event) => {
+					const result = await this.relay.publish(event);
+					if (!result.ok) throw new Error(result.message);
+				},
+				query: async (filter) => (await this.relay.query([filter])).events.map((item) => item.event),
+				subscribe: async (filter, onEvent) => {
+					await this.relay.subscribe([filter], ({ event }) => onEvent(event), undefined, (reason) => log(`space-key subscription closed: ${reason}`));
+				},
+			},
+			() => this.refreshStreams(),
+		);
 	}
 
 	async start(): Promise<void> {
 		this.stored = await daemonGet<Record<string, StoredCursor>>("/api/records/cursors");
+		// The account's keyring backup before anything of ours goes out: what another device
+		// shared or re-keyed is merged first, so our backup never drops it.
+		await this.keys.start();
 		await this.refreshStreams();
 		subscribe((objectId) => {
 			this.scheduleFlush();
@@ -285,6 +310,8 @@ export class RecordSync {
 				writers: space.writers,
 			});
 		}
+		// Not awaited: a key arriving refreshes the streams from inside the duties' own queue.
+		void this.keys.reconcile(spaces);
 		for (const [label, run] of this.runs) {
 			const next = desired.get(label);
 			if (next && next.streamId === run.stream.streamId) {
@@ -297,7 +324,8 @@ export class RecordSync {
 		for (const [label, stream] of desired) {
 			if (this.runs.has(label)) continue;
 			const saved = this.stored[label];
-			const processed = saved && saved.relay === this.relay.url && Number.isSafeInteger(saved.cursor) ? saved.cursor : 0;
+			const current = saved && saved.relay === this.relay.url && (saved.stream === undefined || saved.stream === stream.streamId);
+			const processed = current && Number.isSafeInteger(saved.cursor) ? saved.cursor : 0;
 			const run: StreamRun = { stream, processed, head: 0, oldest: 1, live: null, chain: Promise.resolve(), groups: new Map(), announcement: null, caughtUp: false };
 			this.runs.set(label, run);
 			this.enqueue(run, () => this.catchUp(run));
@@ -422,7 +450,7 @@ export class RecordSync {
 
 	private async persist(): Promise<void> {
 		const streams: Record<string, StoredCursor> = {};
-		for (const [label, run] of this.runs) streams[label] = { relay: this.relay.url, cursor: this.safeCursor(run) };
+		for (const [label, run] of this.runs) streams[label] = { relay: this.relay.url, cursor: this.safeCursor(run), stream: run.stream.streamId };
 		this.stored = await daemonPost<Record<string, StoredCursor>>("/api/records/cursors", { streams });
 	}
 

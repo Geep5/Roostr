@@ -57,13 +57,13 @@ const UNBASED_FALLBACK_MS = 12 * 3_600_000;
 /** What the live subscription, the watchdog and catch-up read: deltas, legacy checkpoints, bases and their parts. */
 const LIVE_KINDS = [CHANGE_KIND, CHECKPOINT_KIND, BASE_KIND, BASE_PART_KIND];
 /** NIP-59 gift wrap: space-key invites and join requests, addressed by npub. */
-const WRAP_KIND = 1059;
-const INVITE_RUMOR_KIND = 24891;
-const JOINREQ_RUMOR_KIND = 24892;
+export const WRAP_KIND = 1059;
+export const INVITE_RUMOR_KIND = 24891;
+export const JOINREQ_RUMOR_KIND = 24892;
 /** Gift wraps randomize created_at up to ~2 days back; look back further. */
-const WRAP_LOOKBACK_S = 3 * 86_400;
-const KEYRING_KIND = 30078;
-const KEYRING_D = "roostr-keyring";
+export const WRAP_LOOKBACK_S = 3 * 86_400;
+export const KEYRING_KIND = 30078;
+export const KEYRING_D = "roostr-keyring";
 /** NIP-09 deletion request. Advisory: relays SHOULD honour it, MAY ignore it. */
 const DELETE_KIND = 5;
 /**
@@ -264,7 +264,7 @@ export async function clearJoinRequest(key: string): Promise<void> {
 	await writeJoinRequests((await listJoinRequests()).filter((r) => r.key !== key));
 }
 
-async function recordJoinRequest(r: Omit<JoinRequest, "key">): Promise<void> {
+export async function recordJoinRequest(r: Omit<JoinRequest, "key">): Promise<void> {
 	const key = `${r.space}/${r.requester}`;
 	const rest = (await listJoinRequests()).filter((x) => x.key !== key);
 	rest.push({ ...r, key });
@@ -319,8 +319,8 @@ export function blindObjectId(id: Identity, objectId: string): string {
 // events from anyone else are ignored on receipt and refused by the
 // relay via the kind-30100 allowlist the owner publishes.
 
-const ALLOWLIST_KIND = 30100;
-const ALLOWLIST_D = "roostr-allowlist";
+export const ALLOWLIST_KIND = 30100;
+export const ALLOWLIST_D = "roostr-allowlist";
 
 export interface SharedSpace {
 	spaceId: string;
@@ -334,7 +334,7 @@ export interface SharedSpace {
 	owner?: string;
 }
 
-interface KeyringEntry {
+export interface KeyringEntry {
 	key?: string;
 	keyId?: number;
 	createdAt?: number;
@@ -343,14 +343,14 @@ interface KeyringEntry {
 }
 
 /** channel-keys.json: every space key this identity holds, by space id. */
-interface Keyring {
+export interface Keyring {
 	version?: number;
 	localPubkey?: string;
 	localIdentityHash?: string;
 	channels?: Record<string, KeyringEntry>;
 }
 
-async function readKeyring(): Promise<Keyring | null> {
+export async function readKeyring(): Promise<Keyring | null> {
 	try {
 		return (await Bun.file(`${dataRoot()}/channel-keys.json`).json()) as Keyring;
 	} catch {
@@ -523,7 +523,7 @@ export class EphemeralBridge {
 	}
 }
 
-function npubToHex(npub: string): string | null {
+export function npubToHex(npub: string): string | null {
 	try {
 		const d = nip19.decode(npub.trim());
 		if (d.type === "npub") return d.data as string;

@@ -1,8 +1,8 @@
 /**
  * Record-mode sync end to end (docs/state-objects.md "Device flows"): a
- * local RoostrRelay (relay + Blossom) and three daemons in record mode with
+ * local RoostrRelay (relay + Blossom) and four daemons in record mode with
  * temp GLON_DATA and one identity, each with its own `bun run sync`
- * (recordsync.ts) as a subprocess. Device A builds packs; B and C never do.
+ * (recordsync.ts) as a subprocess. Device A builds packs; B, C and D never do.
  *
  * Binaries: GLON_ODIN_BIN / ROOSTR_RELAY_BIN, else built from this repo and
  * ../../RoostrRelay into a temp dir (skipped without `odin` or the relay
@@ -31,6 +31,7 @@ let spaceKeyHex = "";
 let a: Device;
 let b: Device;
 let c: Device;
+let d: Device;
 const builderEnv = { GLON_RECORD_PACK_BUILDER: "1", GLON_RECORD_PACK_PATCHES: "6", GLON_RECORD_PACK_CHECK_MS: "1000" };
 const readerEnv = { GLON_RECORD_PACK_BUILDER: "0" };
 let odinBin = "";
@@ -124,13 +125,13 @@ describe.skipIf(!fixtureRunnable)("record sync against a local relay", () => {
 	}, 600_000);
 
 	afterAll(async () => {
-		for (const d of [a, b, c]) await d?.stop();
+		for (const device of [a, b, c, d]) await device?.stop();
 		relay?.proc.kill();
 		await relay?.proc.exited;
 		if (!process.env.KEEP_RECORDSYNC_TMP) rmSync(root, { recursive: true, force: true });
 	});
 
-	const logs = () => `\n--- A ---\n${a?.syncLog}\n--- B ---\n${b?.syncLog}\n--- C ---\n${c?.syncLog ?? ""}`;
+	const logs = () => `\n--- A ---\n${a?.syncLog}\n--- B ---\n${b?.syncLog}\n--- C ---\n${c?.syncLog ?? ""}\n--- D ---\n${d?.syncLog ?? ""}`;
 
 	test("edits on A appear on B, in the personal stream and the space", async () => {
 		try {
@@ -290,4 +291,41 @@ describe.skipIf(!fixtureRunnable)("record sync against a local relay", () => {
 			throw new Error(`${err}${logs()}`);
 		}
 	}, 150_000);
+
+	// The account's keyring backup carries space keys between its devices: a re-keyed space keeps
+	// syncing on the others, and a device that never held its key opens it, history included.
+	test("a key rotation on A reaches B and C, and a new device D opens the space from the keyring backup", async () => {
+		const entryOn = (device: Device): { key: string; keyId?: number } | undefined => {
+			try {
+				return (JSON.parse(readFileSync(join(device.data, "channel-keys.json"), "utf8")) as { channels: Record<string, { key: string; keyId?: number }> }).channels[spaceId];
+			} catch {
+				return undefined;
+			}
+		};
+		const keyIdOn = (device: Device): number | undefined => entryOn(device)?.keyId;
+		try {
+			const before = await a.field(spaceId, "bulk1");
+			expect(before).toBeDefined();
+			await a.mutate({ action: "channel_key_rotate", channel_id: spaceId });
+			expect(keyIdOn(a)).toBe(2);
+			await a.mutate({ action: "set_field", object_id: spaceId, key: "rotated", value: { stringValue: "under key 2" } });
+			for (const device of [b, c]) {
+				await waitFor(`${device.name} holds key #2`, async () => keyIdOn(device) === 2, 60_000);
+				await waitFor(`${device.name} reads the space under key #2`, async () => (await device.field(spaceId, "rotated")) === "under key 2", 60_000);
+			}
+
+			// D comes later, as a new computer does: the re-keyed stream has its first pack by then.
+			const newKey = entryOn(a)!.key;
+			await waitFor("A's first pack of the re-keyed stream", () => newestAnnouncement(relayUrl, blindShared(newKey, `space:${spaceId}`), Uint8Array.from(Buffer.from(newKey, "hex"))));
+			d = new Device(root, "d", skHex, relay!, readerEnv);
+			await d.startDaemon(odinBin);
+			d.startSync();
+			await waitFor("D holds key #2", async () => keyIdOn(d) === 2, 60_000);
+			await waitFor("D opens the space", async () => (await d.field(spaceId, "rotated")) === "under key 2", 60_000);
+			expect(await d.field(spaceId, "name")).toBe("Shared");
+			expect(await d.field(spaceId, "bulk1")).toBe(before);
+		} catch (err) {
+			throw new Error(`${err}${logs()}`);
+		}
+	}, 180_000);
 });
