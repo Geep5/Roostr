@@ -14,3 +14,17 @@ export function sessionUsable(session, now = Date.now()) {
 export function pairingUrl(app, session) {
   return `${app}#roostr-pair=${encodeURIComponent(JSON.stringify({ token: session.token, expiresAt: session.expiresAt, role: session.role }))}`;
 }
+
+/** The app's address opening one object (`<app>/object/<id>`). */
+export function objectUrl(app, objectId) {
+  return `${app}/object/${encodeURIComponent(objectId)}`;
+}
+
+/**
+ * The spaces a new Website object is offered in, in order: the space of the person's login for
+ * the site first, else the space they picked last, then the rest as Roostr lists them.
+ */
+export function orderSpaces(spaces, suggested, remembered) {
+  const first = [suggested, remembered].find((id) => id && spaces.some((s) => s.id === id)) ?? "";
+  return first ? [...spaces.filter((s) => s.id === first), ...spaces.filter((s) => s.id !== first)] : [...spaces];
+}

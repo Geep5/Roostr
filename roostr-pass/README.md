@@ -16,6 +16,13 @@ own web app, http://127.0.0.1:5190/app (`cd harness && bun run service install -
 extension's link (harness/src/pass-browser.ts appPairing) and the panel hands it over
 in the address (`#roostr-pair=`).
 
+**It opens on the page you're on**: that site's 🌐 Website object (one per site,
+whatever page of it; harness/src/websites.ts), where the site's notes, chat and agents
+live. A site with none yet: the panel asks which space to make it in - the space of
+your login for that site first, else the one you picked last - or "Just open Roostr".
+A page that isn't a website (a new tab, chrome://) opens Roostr as it is. The panel
+stays where you are when you switch tabs; open it again to go to the new page's site.
+
 **When a login needs you** a click on the icon takes you straight to its login page
 (its open tab, else a new one) - several waiting: first in, first out, so sign in and
 click again for the next (attention.js). It also chimes and shows a Chrome

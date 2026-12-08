@@ -18,6 +18,7 @@ const stored: Array<{ name: string; bytes: number; space: string }> = [];
 const FILE = "3f2b6c1e-8a1d-4c55-9b0e-2d7f9a6e4c11";
 let served = true;
 const minted: string[] = [];
+const websiteCalls: string[][] = [];
 
 let root = "";
 let previousRoot: string | undefined;
@@ -30,6 +31,7 @@ beforeEach(async () => {
 	stored.length = 0;
 	served = true;
 	minted.length = 0;
+	websiteCalls.length = 0;
 	setBrowserEnv({
 		computer: async () => "Studio Mac",
 		agentName: async () => "Books Agent",
@@ -44,6 +46,14 @@ beforeEach(async () => {
 		uiSession: async (origin) => {
 			minted.push(origin);
 			return { token: "a".repeat(64), expiresAt: 2_000_000_000_000, role: "ui" };
+		},
+		website: async (url) => {
+			websiteCalls.push(["website", url]);
+			return url.includes("matcherino.com") ? { id: "web-1", site: "matcherino.com" } : { site: "example.com", spaces: [{ id: "s1", name: "Matcherino" }], suggested: "" };
+		},
+		createWebsite: async (url, space) => {
+			websiteCalls.push(["create", url, space]);
+			return { id: "web-2", site: "example.com" };
 		},
 	});
 });
@@ -224,8 +234,8 @@ test("browser is a gated built-in: offered and run only when the agent's Tools l
 });
 
 /** Ask Roostr over the open link as the extension does; its reply. */
-async function request(link: BrowserLink, sent: string[], method: string): Promise<Record<string, unknown>> {
-	linkMessage(link, JSON.stringify({ type: "request", id: "r1", method }));
+async function request(link: BrowserLink, sent: string[], method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+	linkMessage(link, JSON.stringify({ type: "request", id: "r1", method, ...(params ? { params } : {}) }));
 	for (let i = 0; i < 20 && !sent.some((s) => s.includes('"r1"')); i++) await Promise.resolve();
 	await new Promise((r) => setImmediate(r));
 	return JSON.parse(sent.find((s) => s.includes('"r1"')) ?? "{}") as Record<string, unknown>;
@@ -238,6 +248,17 @@ test("the side panel opens this computer's web app with a session minted for its
 	current = link;
 	expect(await request(link, sent, "app")).toEqual({ type: "reply", id: "r1", ok: true, value: { url: "http://127.0.0.1:5190/app", session: { token: "a".repeat(64), expiresAt: 2_000_000_000_000, role: "ui" } } });
 	expect(minted).toEqual(["http://127.0.0.1:5190"]);
+});
+
+test("the side panel asks for the page's Website object, and makes one in the space the person picked", async () => {
+	const sent: string[] = [];
+	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	linkOpened(link);
+	current = link;
+	expect(await request(link, sent, "website", { url: "https://www.matcherino.com/t/1" })).toMatchObject({ ok: true, value: { id: "web-1", site: "matcherino.com" } });
+	sent.length = 0;
+	expect(await request(link, sent, "website_create", { url: "https://example.com/a", space: "s1" })).toMatchObject({ ok: true, value: { id: "web-2" } });
+	expect(websiteCalls).toEqual([["website", "https://www.matcherino.com/t/1"], ["create", "https://example.com/a", "s1"]]);
 });
 
 test("with the web app off, the panel is told how to turn it on - and no session is minted", async () => {

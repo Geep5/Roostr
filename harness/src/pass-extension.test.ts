@@ -217,3 +217,14 @@ test("the panel opens the app with a kept session while it has an hour left, han
 	expect(url.startsWith("http://127.0.0.1:5190/app#roostr-pair=")).toBe(true);
 	expect(JSON.parse(decodeURIComponent(url.split("#roostr-pair=")[1]))).toEqual(session);
 });
+
+test("the panel opens the page's Website object in the app; a new site is offered in its login's space, else the last one picked", () => {
+	expect(app.objectUrl("http://127.0.0.1:5190/app", "website-x.com-abc")).toBe("http://127.0.0.1:5190/app/object/website-x.com-abc");
+	const spaces = [{ id: "a", name: "Farwell Castle" }, { id: "b", name: "Matcherino" }, { id: "c", name: "Vindicci" }];
+	const ids = (list: Array<{ id: string }>) => list.map((s) => s.id);
+	expect(ids(app.orderSpaces(spaces, "c", "b"))).toEqual(["c", "a", "b"]);
+	expect(ids(app.orderSpaces(spaces, "", "b"))).toEqual(["b", "a", "c"]);
+	// A remembered space that's gone, or nothing to go on: Roostr's own order.
+	expect(ids(app.orderSpaces(spaces, "", "gone"))).toEqual(["a", "b", "c"]);
+	expect(ids(app.orderSpaces(spaces, "", ""))).toEqual(["a", "b", "c"]);
+});

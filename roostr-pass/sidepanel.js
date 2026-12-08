@@ -4,8 +4,13 @@
 // through Roostr Ext's link (harness/src/pass-browser.ts appPairing), kept
 // here until it nears its end, and the panel hands it to the app in the
 // address's fragment (`#roostr-pair=`), which the app stores and clears.
+//
+// It opens on the page the panel was opened on: that site's Website object
+// (harness/src/websites.ts), or - a site without one yet - a choice of the
+// space to make it in, the space of your login for it (else the one you
+// picked last) first. A page that isn't a website opens Roostr as it is.
 
-import { pairingUrl, sessionUsable } from "./app.js";
+import { objectUrl, orderSpaces, pairingUrl, sessionUsable } from "./app.js";
 
 const APP = "http://127.0.0.1:5190/app";
 const frame = document.getElementById("app");
@@ -68,6 +73,44 @@ async function session() {
 
 let opened = false;
 
+/** The page the panel was opened on: its window's active tab. */
+async function pageUrl() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab?.url ?? "";
+}
+
+/** Roostr in the panel: at `objectId` when given. */
+function load(pairing, objectId = "") {
+  message.replaceChildren();
+  frame.hidden = false;
+  frame.src = pairingUrl(objectId ? objectUrl(APP, objectId) : APP, pairing);
+}
+
+/** A site without a Website object yet: which space to make it in, or just Roostr. */
+async function pickSpace(pairing, url, { site, spaces, suggested }) {
+  const { websiteSpace = "" } = await chrome.storage.local.get("websiteSpace");
+  const ordered = orderSpaces(spaces, suggested, websiteSpace);
+  const status = el("p");
+  const choose = async (space) => {
+    status.textContent = `Making ${site} in ${space.name}…`;
+    try {
+      const made = await request("website_create", { url, space: space.id });
+      await chrome.storage.local.set({ websiteSpace: space.id });
+      load(pairing, made.id);
+    } catch (err) {
+      status.textContent = String(err.message ?? err);
+    }
+  };
+  frame.hidden = true;
+  message.replaceChildren(
+    el("strong", { textContent: `🌐 ${site}` }),
+    "Which space should this site's Website object go in?",
+    el("div", { className: "spaces" }, ...ordered.map((s, i) => el("button", { textContent: s.name, className: i === 0 ? "" : "secondary", onclick: () => void choose(s) }))),
+    status,
+    el("button", { textContent: "Just open Roostr", className: "plain", onclick: () => load(pairing) }),
+  );
+}
+
 async function open() {
   if (opened) return;
   if (!(await served())) {
@@ -80,9 +123,16 @@ async function open() {
     return show("Roostr isn't connected on this computer", `${err.message ?? err} It connects by itself once Roostr runs here.`);
   }
   opened = true;
-  message.replaceChildren();
-  frame.hidden = false;
-  frame.src = pairingUrl(APP, pairing);
+  const url = await pageUrl();
+  let found = null;
+  try {
+    found = await request("website", { url });
+  } catch (err) {
+    console.warn("Roostr Ext: the page's Website object:", err);
+  }
+  if (found?.id) return load(pairing, found.id);
+  if (found?.site && found.spaces.length > 0) return pickSpace(pairing, url, found);
+  load(pairing);
 }
 
 // The link came up (Roostr started, Chrome woke): try again.

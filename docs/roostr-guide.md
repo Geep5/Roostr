@@ -207,6 +207,8 @@ An agent with the `browser` tool uses the person's own Chrome on the computer se
 
 **Roostr in Chrome's side panel**: Roostr Ext's toolbar icon opens Roostr itself in Chrome's side panel - this computer's own web app (http://127.0.0.1:5190/app, served by `cd harness && bun run service install --web <website repo>`), the whole app, already signed in: Roostr mints a session for it through the extension's link, so there is no pairing step. When the web app isn't on, the panel says how to turn it on. While a login waits for you to sign in (the badge counts them), a click on the icon takes you straight to its login page - the one waiting longest first; sign in and click again for the next. While an agent is in control of this Chrome, the icon opens a popup with its Stop. **Open Roostr** is always on the icon's right-click menu, and ⌥⇧R.
 
+**Website objects**: opening that side panel on a web page opens the page's site as a **🌐 Website** object - one per site (`matcherino.com`, whatever page of it), with its address in URL - a place for that site's notes, chat and agents (put an agent on it to work on that site with you). A site with none yet asks first which space to make it in: the space of your login for that site is offered first, else the one you picked last. The panel stays where you are when you switch tabs; open it again on another site to go to that one's.
+
 ### Add a new agent
 
 1. "+ New agent" in any agent picker (name it right there) or New object -> Agent.

@@ -22,13 +22,16 @@
  * password values, cookies and storage never leave Chrome.
  *
  * The same link opens Roostr in Chrome's side panel: the extension asks
- * ({type:"request", id, method:"app"}) and the harness answers ({type:
- * "reply", id, ok, value | error}) with this computer's local web app and a
- * UI session for it (`appPairing`), which the panel hands the app - so it
- * opens signed in, with no pairing step.
+ * ({type:"request", id, method, params}) and the harness answers ({type:
+ * "reply", id, ok, value | error}): "app" with this computer's local web app
+ * and a UI session for it (`appPairing`), which the panel hands the app - so
+ * it opens signed in, with no pairing step; "website" with the Website object
+ * of the page the panel opened on (websites.ts), or the spaces a new one could
+ * go in; "website_create" makes it in the space the person picked.
  */
 
 import { fetchObject, mutate, str } from "./api";
+import { createWebsite, lookupWebsite, type WebsiteLookup } from "./websites";
 import { toolImage } from "./attachments";
 import { storeUpload } from "./files";
 import { apiFetch } from "./local-api-auth";
@@ -114,10 +117,15 @@ export async function appPairing(): Promise<{ url: string; session: UiSession }>
 }
 
 /** A request from the extension: its reply goes back over the same link. */
-async function answerRequest(from: BrowserLink, id: string, method: string): Promise<void> {
+async function answerRequest(from: BrowserLink, id: string, method: string, params: Record<string, unknown>): Promise<void> {
 	try {
-		if (method !== "app") throw new Error(`unknown request "${method}"`);
-		from.send(JSON.stringify({ type: "reply", id, ok: true, value: await appPairing() }));
+		const text = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : "");
+		let value: unknown;
+		if (method === "app") value = await appPairing();
+		else if (method === "website") value = await env.website(text("url"));
+		else if (method === "website_create") value = await env.createWebsite(text("url"), text("space"));
+		else throw new Error(`unknown request "${method}"`);
+		from.send(JSON.stringify({ type: "reply", id, ok: true, value }));
 	} catch (err) {
 		from.send(JSON.stringify({ type: "reply", id, ok: false, error: err instanceof Error ? err.message : String(err) }));
 	}
@@ -137,7 +145,10 @@ export function linkMessage(from: BrowserLink, raw: string): void {
 		if (linkInfo) linkInfo.version = typeof msg.version === "string" ? msg.version : "";
 		return;
 	}
-	if (msg.type === "request" && typeof msg.id === "string" && typeof msg.method === "string") return void answerRequest(from, msg.id, msg.method);
+	if (msg.type === "request" && typeof msg.id === "string" && typeof msg.method === "string") {
+		const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
+		return void answerRequest(from, msg.id, msg.method, params);
+	}
 	if (msg.type !== "result" || typeof msg.id !== "string") return;
 	const w = waiting.get(msg.id);
 	if (!w) return;
@@ -272,6 +283,10 @@ export interface BrowserEnv {
 	webServed(): Promise<boolean>;
 	/** A UI session for `origin`, minted by the store as its pairing does. */
 	uiSession(origin: string): Promise<UiSession>;
+	/** The Website object of the page at `url`, or the spaces a new one could go in (websites.ts). */
+	website(url: string): Promise<WebsiteLookup>;
+	/** The Website object of the page at `url`, made in `space` when there is none. */
+	createWebsite(url: string, space: string): Promise<{ id: string; site: string }>;
 }
 
 const liveEnv: BrowserEnv = {
@@ -287,6 +302,8 @@ const liveEnv: BrowserEnv = {
 		if (!minted.ok) throw new Error(`The Roostr store refused a session for the side panel (${minted.status}).`);
 		return (await minted.json()) as UiSession;
 	},
+	website: lookupWebsite,
+	createWebsite,
 };
 
 let env: BrowserEnv = liveEnv;

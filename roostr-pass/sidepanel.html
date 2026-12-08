@@ -71,6 +71,27 @@
         color: var(--bg);
         cursor: pointer;
       }
+      button.secondary {
+        background: var(--panel);
+        color: var(--fg);
+      }
+      button.plain {
+        background: none;
+        color: var(--muted);
+        padding: 5px 0;
+        font-weight: 400;
+        text-decoration: underline;
+      }
+      .spaces {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 14px 0 6px;
+      }
+      .spaces button {
+        text-align: left;
+        padding: 9px 12px;
+      }
     </style>
   </head>
   <body>
