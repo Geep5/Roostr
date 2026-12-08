@@ -10,4 +10,7 @@ Chrome (harness/src/pass.ts has the whole story).
 3. Reload Roostr Pass. Its popup lists your browser logins, the ones that need you
    first: Connected, Checking…, or a Sign in / Switch button.
 
+When a login needs you, Roostr Pass chimes - right away, then every 10 minutes
+until you've signed in (the badge shows how many are waiting).
+
 Roostr (the daemon and harness) must run on the same computer as Chrome.

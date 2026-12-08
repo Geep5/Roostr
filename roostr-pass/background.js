@@ -1,11 +1,33 @@
 // Roostr Pass's service worker: runs a pass (pass.js) when Chrome starts,
 // every minute while it is open, and a few seconds after a watched site's
 // signed-in cookie changes (the person just signed in); the badge counts the
-// logins waiting on the person.
+// logins waiting on the person, and a chime sounds when one starts waiting and
+// every 10 minutes while any still is.
 
 import { runPass, siteOf, waitingOnYou } from "./pass.js";
 
 const ALARM = "roostr-pass";
+const CHIME_EVERY_MS = 10 * 60_000;
+
+/** Sound the chime through the offscreen page (made once, kept). */
+async function chime() {
+  if (!(await chrome.offscreen.hasDocument())) {
+    await chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["AUDIO_PLAYBACK"], justification: "A chime when a login needs you to sign in." });
+  }
+  await chrome.runtime.sendMessage({ type: "chime" });
+}
+
+/** A chime when logins start waiting on the person, then every 10 minutes until none do. */
+async function remind(count) {
+  const { chimedAt = 0 } = await chrome.storage.session.get("chimedAt");
+  if (count === 0) {
+    if (chimedAt) await chrome.storage.session.remove("chimedAt");
+    return;
+  }
+  if (Date.now() - chimedAt < CHIME_EVERY_MS) return;
+  await chrome.storage.session.set({ chimedAt: Date.now() });
+  await chime().catch((err) => console.warn("Roostr Pass chime:", err));
+}
 let running = null;
 let again = false;
 
@@ -25,6 +47,7 @@ async function pass() {
       const count = waitingOnYou(result);
       await chrome.action.setBadgeBackgroundColor({ color: result.error ? "#888888" : "#d97706" });
       await chrome.action.setBadgeText({ text: result.error ? "!" : count > 0 ? String(count) : "" });
+      await remind(result.error ? 0 : count);
       return result;
     } finally {
       running = null;
