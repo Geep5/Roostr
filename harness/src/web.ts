@@ -68,8 +68,35 @@ export function resolveFile(dist: string, pathname: string): string | null {
 	return null;
 }
 
+/**
+ * The two calls the app makes to its own site because the provider refuses a
+ * browser's: Finder asking Claude, and Finder's voice starting its OpenAI
+ * session - passed on as the site's Caddyfile does (RoostrWebsite), without the
+ * browser's Origin, Referer and cookies. The caller's own key or plan login
+ * rides in its headers; nothing here keeps it.
+ */
+const PASS_ON: Record<string, { to: string; max: number; userAgent?: boolean }> = {
+	"/api/claude": { to: "https://api.anthropic.com/v1/messages", max: 4 << 20, userAgent: true },
+	"/api/openai-live": { to: "https://api.openai.com/v1/live/sessions", max: 1 << 20 },
+};
+const DROPPED = new Set(["host", "origin", "referer", "cookie", "anthropic-dangerous-direct-browser-access", "x-roostr-user-agent", "content-length", "connection"]);
+
+async function passOn(request: Request, route: { to: string; max: number; userAgent?: boolean }, upstream: typeof fetch): Promise<Response> {
+	const body = await request.arrayBuffer();
+	if (body.byteLength > route.max) return new Response("request too large", { status: 413 });
+	const headers = new Headers();
+	for (const [name, value] of request.headers) if (!DROPPED.has(name.toLowerCase())) headers.set(name, value);
+	// A browser can't set User-Agent; a Claude plan login needs Claude Code's.
+	const agent = request.headers.get("x-roostr-user-agent");
+	if (route.userAgent && agent) headers.set("user-agent", agent);
+	const res = await upstream(route.to, { method: "POST", headers, body });
+	return new Response(res.body, { status: res.status, headers: { "Content-Type": res.headers.get("content-type") ?? "application/json" } });
+}
+
 /** Answer one request from `dist`; every page carries the daemon-mode default. */
-export async function respond(dist: string, request: Request): Promise<Response> {
+export async function respond(dist: string, request: Request, upstream: typeof fetch = fetch): Promise<Response> {
+	const route = PASS_ON[new URL(request.url).pathname];
+	if (route && request.method === "POST") return passOn(request, route, upstream);
 	if (request.method !== "GET" && request.method !== "HEAD") return new Response("method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
 	const path = resolveFile(dist, new URL(request.url).pathname);
 	if (!path) return new Response("not found", { status: 404 });

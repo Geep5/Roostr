@@ -62,3 +62,29 @@ test("a build is needed when an output is missing or an input is newer", () => {
 	rmSync(join(dist, "main.js"));
 	expect(buildReason(repo)).toBe("gpui/web-dist/main.js is missing");
 });
+
+test("Finder's Claude call is passed on to Anthropic like the site does: no browser Origin, Referer or cookies, Claude Code's user agent", async () => {
+	const sent: Array<{ url: string; headers: Headers; body: string }> = [];
+	const upstream = (async (url: string, init: RequestInit) => {
+		sent.push({ url, headers: new Headers(init.headers), body: new TextDecoder().decode(init.body as ArrayBuffer) });
+		return Response.json({ content: [{ type: "text", text: "hi" }] });
+	}) as unknown as typeof fetch;
+	const req = new Request("http://127.0.0.1:5190/api/claude", {
+		method: "POST",
+		headers: { Origin: "http://127.0.0.1:5190", Referer: "http://127.0.0.1:5190/app", Cookie: "a=b", "x-api-key": "sk-test", "anthropic-version": "2023-06-01", "x-roostr-user-agent": "claude-cli/1.0", "anthropic-dangerous-direct-browser-access": "true" },
+		body: JSON.stringify({ model: "claude-opus-5-5" }),
+	});
+	const res = await respond(dist, req, upstream);
+	expect(res.status).toBe(200);
+	expect(sent).toHaveLength(1);
+	expect(sent[0].url).toBe("https://api.anthropic.com/v1/messages");
+	expect(sent[0].headers.get("x-api-key")).toBe("sk-test");
+	expect(sent[0].headers.get("user-agent")).toBe("claude-cli/1.0");
+	for (const h of ["origin", "referer", "cookie", "x-roostr-user-agent", "anthropic-dangerous-direct-browser-access"]) expect(sent[0].headers.has(h)).toBe(false);
+	expect(sent[0].body).toContain("claude-opus-5-5");
+	// Voice goes to OpenAI; nothing else is passed on.
+	await respond(dist, new Request("http://127.0.0.1:5190/api/openai-live", { method: "POST", body: "v=0" }), upstream);
+	expect(sent[1].url).toBe("https://api.openai.com/v1/live/sessions");
+	expect((await respond(dist, new Request("http://127.0.0.1:5190/api/other", { method: "POST" }), upstream)).status).toBe(405);
+	expect(sent).toHaveLength(2);
+});
