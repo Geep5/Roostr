@@ -20,11 +20,16 @@
  * The agent does what it is asked: no allowlist, no approval step. Page
  * text reaches it marked as the website's words, never the person's;
  * password values, cookies and storage never leave Chrome.
+ *
+ * The same link carries the side panel's chat (pass-chat.ts): its requests
+ * ({type:"request"}) are answered over it, and what changes in its chat is
+ * pushed ({type:"event"}).
  */
 
 import { fetchObject, mutate, str } from "./api";
 import { storeUpload } from "./files";
 import { thisComputerName } from "./workspace";
+import { chatLinkClosed, chatRequest } from "./pass-chat";
 
 // ── The link ────────────────────────────────────────────────────
 
@@ -70,6 +75,9 @@ export function browserStatus(): BrowserStatus {
 	return link && linkInfo ? { connected: true, ...linkInfo } : { connected: false };
 }
 
+/** What the side panel's chat pushes to the link open now (pass-chat.ts). */
+let push: ((event: Record<string, unknown>) => void) | null = null;
+
 export function linkOpened(next: BrowserLink, now = Date.now()): void {
 	if (link && link !== next) {
 		const old = link;
@@ -78,16 +86,28 @@ export function linkOpened(next: BrowserLink, now = Date.now()): void {
 	}
 	link = next;
 	linkInfo = { since: now, version: "" };
+	push = (event) => next.send(JSON.stringify({ type: "event", ...event }));
 }
 
 export function linkClosed(gone: BrowserLink): void {
 	if (link !== gone) return;
 	link = null;
 	linkInfo = null;
+	if (push) chatLinkClosed(push);
+	push = null;
 	for (const [id, w] of waiting) {
 		clearTimeout(w.timer);
 		w.reject(new NoChrome());
 		waiting.delete(id);
+	}
+}
+
+/** A request from the side panel (pass-chat.ts): its reply goes back over the same link. */
+async function answerRequest(from: BrowserLink, to: (event: Record<string, unknown>) => void, id: string, method: string, params: Record<string, unknown>): Promise<void> {
+	try {
+		from.send(JSON.stringify({ type: "reply", id, ok: true, value: await chatRequest(method, params, to) }));
+	} catch (err) {
+		from.send(JSON.stringify({ type: "reply", id, ok: false, error: err instanceof Error ? err.message : String(err) }));
 	}
 }
 
@@ -104,6 +124,10 @@ export function linkMessage(from: BrowserLink, raw: string): void {
 	if (msg.type === "hello") {
 		if (linkInfo) linkInfo.version = typeof msg.version === "string" ? msg.version : "";
 		return;
+	}
+	if (msg.type === "request" && typeof msg.id === "string" && typeof msg.method === "string" && push) {
+		const params = typeof msg.params === "object" && msg.params !== null && !Array.isArray(msg.params) ? (msg.params as Record<string, unknown>) : {};
+		return void answerRequest(from, push, msg.id, msg.method, params);
 	}
 	if (msg.type !== "result" || typeof msg.id !== "string") return;
 	const w = waiting.get(msg.id);

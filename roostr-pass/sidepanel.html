@@ -1,0 +1,265 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Roostr</title>
+    <style>
+      /* Roostr's look: system font, the yellow of its chat, light or dark as Chrome is. */
+      :root {
+        color-scheme: light dark;
+        --bg: #fffaf0;
+        --panel: #f6ecd2;
+        --fg: #2a2413;
+        --muted: #7a6c4a;
+        --border: #e8d9ad;
+        --mine: #edcf7f;
+        --theirs: #ffffff;
+        --pill: rgba(237, 207, 127, 0.55);
+        --red: #b42318;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1d1b16;
+          --panel: #2a2720;
+          --fg: #f1ead7;
+          --muted: #a89c7c;
+          --border: #3a3529;
+          --mine: #6b5a24;
+          --theirs: #2a2720;
+          --pill: rgba(237, 207, 127, 0.25);
+          --red: #f97066;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      header img {
+        width: 20px;
+        height: 20px;
+      }
+      select {
+        flex: 1;
+        min-width: 0;
+        font: inherit;
+        font-weight: 600;
+        color: var(--fg);
+        background: transparent;
+        border: none;
+        padding: 2px 0;
+      }
+      #with {
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 45%;
+      }
+      #log {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .msg {
+        max-width: 88%;
+        padding: 7px 10px;
+        border-radius: 12px;
+        background: var(--theirs);
+        border: 1px solid var(--border);
+        overflow-wrap: anywhere;
+      }
+      .msg.mine {
+        align-self: flex-end;
+        background: var(--mine);
+        border-color: transparent;
+      }
+      .msg.sending {
+        opacity: 0.6;
+      }
+      .who {
+        font-size: 11.5px;
+        font-weight: 650;
+        color: var(--muted);
+        margin-bottom: 2px;
+      }
+      .msg p {
+        margin: 0;
+        white-space: pre-wrap;
+      }
+      .msg p + p,
+      .msg ul,
+      .msg ol,
+      .msg pre {
+        margin: 6px 0 0;
+      }
+      .msg ul,
+      .msg ol {
+        padding-left: 18px;
+      }
+      .msg pre,
+      .msg code {
+        font: 12px ui-monospace, Menlo, monospace;
+        background: var(--panel);
+        border-radius: 5px;
+      }
+      .msg code {
+        padding: 0 3px;
+      }
+      .msg pre {
+        padding: 6px 8px;
+        overflow-x: auto;
+      }
+      .msg a {
+        color: inherit;
+      }
+      .mention {
+        background: var(--pill);
+        border-radius: 5px;
+        padding: 0 3px;
+        font-weight: 600;
+      }
+      .msg img {
+        display: block;
+        max-width: 100%;
+        border-radius: 8px;
+        margin-top: 6px;
+        cursor: zoom-in;
+      }
+      #live {
+        padding: 0 12px 6px;
+        color: var(--muted);
+        font-size: 12px;
+        font-style: italic;
+      }
+      #live:empty {
+        display: none;
+      }
+      .empty,
+      .problem {
+        margin: auto;
+        text-align: center;
+        color: var(--muted);
+        padding: 20px;
+      }
+      .problem {
+        color: var(--red);
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 8px 10px 10px;
+        position: relative;
+      }
+      textarea {
+        width: 100%;
+        min-height: 38px;
+        max-height: 160px;
+        resize: none;
+        font: inherit;
+        color: var(--fg);
+        background: var(--theirs);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 10px;
+        outline: none;
+      }
+      textarea:focus {
+        border-color: var(--mine);
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .bar label {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        padding: 5px 12px;
+        border-radius: 8px;
+        border: none;
+        background: var(--fg);
+        color: var(--bg);
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      #menu {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 100%;
+        margin-bottom: 4px;
+        background: var(--theirs);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+        overflow: hidden;
+      }
+      #menu:empty {
+        display: none;
+      }
+      #menu div {
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+      #menu div.on {
+        background: var(--pill);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-32.png" alt="" />
+      <select id="space" title="Space"></select>
+      <span id="with"></span>
+    </header>
+    <div id="log"><div class="empty">Connecting to Roostr…</div></div>
+    <div id="live"></div>
+    <footer>
+      <div id="menu"></div>
+      <textarea id="draft" rows="1" placeholder="Message - @ to bring in another agent"></textarea>
+      <div class="bar">
+        <label title="Adds this tab's title and address to your message - never its content"><input type="checkbox" id="about" /> <span id="aboutText">About this page</span></label>
+        <button id="send" disabled>Send</button>
+      </div>
+    </footer>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

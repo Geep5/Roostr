@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Roostr Pass",
-  "version": "1.1.0",
-  "description": "Brings Roostr a fresh sign-in from this Chrome when one of its logins is signed out, and lets your Roostr agents use this Chrome.",
+  "version": "1.2.0",
+  "description": "Brings Roostr a fresh sign-in from this Chrome when one of its logins is signed out, lets your Roostr agents use this Chrome, and chats with them in the side panel.",
   "permissions": [
     "nativeMessaging",
     "cookies",
@@ -13,7 +13,8 @@
     "debugger",
     "tabs",
     "tabGroups",
-    "scripting"
+    "scripting",
+    "sidePanel"
   ],
   "host_permissions": [
     "https://*/*",
@@ -22,6 +23,9 @@
   "background": {
     "service_worker": "background.js",
     "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
   },
   "action": {
     "default_title": "Roostr Pass",
@@ -38,5 +42,5 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "minimum_chrome_version": "116"
+  "minimum_chrome_version": "119"
 }

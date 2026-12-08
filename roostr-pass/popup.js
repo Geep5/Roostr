@@ -109,3 +109,11 @@ async function renderControl() {
 
 void renderControl();
 chrome.storage.onChanged.addListener(() => void renderControl());
+
+// Chat: Chrome's side panel (sidepanel.html), opened in this window. The window is known before
+// the click: Chrome opens a side panel only straight from the person's click.
+const chatButton = document.getElementById("chat");
+const windowId = (await chrome.windows.getCurrent()).id;
+chatButton.onclick = () => {
+  void chrome.sidePanel.open({ windowId }).then(() => window.close());
+};

@@ -18,3 +18,7 @@ Roostr (the daemon and harness) must run on the same computer as Chrome.
 It also lets this computer's Roostr agents that list the `browser` tool use this Chrome
 (control.js, page.js; harness/src/pass-browser.ts): their tabs open in the "🐓 Roostr"
 tab group, and the popup shows "Controlled by <agent>" with Stop while one works.
+
+Its side panel (sidepanel.html, sidepanel.js, chat.js; harness/src/pass-chat.ts) is a chat with
+this computer's own agent in the space you pick - that agent's page chat, the same in the app -
+over the same link. Open it with the popup's 💬 Chat button or Chrome's side panel menu.

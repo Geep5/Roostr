@@ -13,15 +13,16 @@
 // First: private extensions (harness/private/) register their seeds before anything reads them.
 import "./extensions";
 import { API, VANISH_LOG_ID, apiFetch, chatPost, deleteField, fetchObject, guestAgents, mutate, query, setField, str, subscribe, sv, createObject, lv, queryAll, vanishedEntries, wasDeleted, type QueryRow } from "./api";
-import { TEMPLATE_OWN, kindTemplates, seedCatalog } from "./catalog-seeds";
-import { DEFAULT_MODEL, PROMPT_SEEDS } from "./prompts";
+import { seedCatalog } from "./catalog-seeds";
+import { PROMPT_SEEDS } from "./prompts";
+import { templateAgentFields } from "./agent-setup";
 import type { ObjectJSON, ValueJSON } from "./api";
 import { answerChat, answerRun, publishSystemSnapshot, runTurn } from "./runner";
 import { spawnSubagent } from "./spawn";
-import { migrateLoginInstalls, refreshCredentials, spaceCredential, CREDENTIAL_TYPE } from "./credential-objects";
+import { migrateLoginInstalls, refreshCredentials, CREDENTIAL_TYPE } from "./credential-objects";
 import { installShippedCommand } from "./shipped-commands";
 import { fillCredential, seedCredentials } from "./credential-seeds";
-import { ANTHROPIC_SERVICE, seedSpaceDefaults } from "./space-defaults";
+import { seedSpaceDefaults } from "./space-defaults";
 import { reaskInterruptedCovers, takeCoverRequest, takePendingCoverRequests } from "./covers";
 import { checkProjectFolder } from "./workspace";
 import { seedJev } from "./jev";
@@ -41,7 +42,7 @@ import { vanishOnRelays } from "./nostrsync";
 import { MACHINE_TYPE, agentRunsOn, agentServedHere, invalidateServing, publishMachine, seedComputerProperties, serverOf, servesHere } from "./machine";
 import { CAPABILITY_TYPE } from "./capabilities";
 import { SKILLS_KEY, machineSkillKeys } from "./skills";
-import { TOOLS_KEY, defaultAgentTools, ensureBuiltinTools, ensureBuiltinToolsEverywhere, linkList } from "./tool-objects";
+import { ensureBuiltinTools, ensureBuiltinToolsEverywhere } from "./tool-objects";
 import { migrateCapabilities } from "./migrate-capabilities";
 import { runBootSteps } from "./boot";
 import { startDiscordManager } from "./discord";
@@ -101,34 +102,12 @@ async function setup(): Promise<void> {
 		console.log("no space to create the agent in");
 		return;
 	}
-	// The kind is the space's agent Template seeded from it (seeded here too:
-	// setup may run before this vault was ever served), applied like the
-	// website applies a template: every field but the template's own.
-	await seedCatalog();
-	const templates = await queryAll({ type: "template" });
-	const template = kindTemplates(templates, kindKey, space)[0];
-	if (!template) {
-		const kinds = [...new Set(templates.filter((t) => str(t.fields, "channel") === space).map((t) => str(t.fields, "seed_key")).filter(Boolean))];
-		console.log(`no "${kindKey}" agent template in space ${space.slice(0, 8)}; kinds: ${kinds.join(", ")}`);
+	const made = await templateAgentFields(space, kindKey);
+	if (!made.ok) {
+		console.log(made.error);
 		return;
 	}
-	const fields: Record<string, ValueJSON> = {};
-	for (const [key, value] of Object.entries(template.fields)) if (!TEMPLATE_OWN[key]) fields[key] = value;
-	fields.channel = sv(space);
-	fields.served_by = sv(await machineId());
-	// The model is the agent's own Model property (nothing falls back to anything): the kind's default unless the template sets one.
-	if (!fields.model) fields.model = lv([PROMPT_SEEDS.find((s) => s.key === kindKey)?.model ?? DEFAULT_MODEL]);
-	// Its model login: the space's Anthropic credential (seeded with an empty key when the space has none).
-	let modelCred = spaceCredential(await queryAll({ type: "credential" }), space, ANTHROPIC_SERVICE);
-	if (!modelCred) {
-		await seedCredentials();
-		await seedSpaceDefaults();
-		modelCred = spaceCredential(await queryAll({ type: "credential" }), space, ANTHROPIC_SERVICE);
-	}
-	if (modelCred && !fields.credentials) fields.credentials = linkList("credentials", [modelCred.id]);
-	// A normal agent can run commands and fetch the web: list both built-ins
-	// in its Tools (its space's Tool objects).
-	fields[TOOLS_KEY] = linkList(TOOLS_KEY, await defaultAgentTools(space));
+	const { fields } = made;
 	// Flags override the template: --model, a kind's settings, any field.
 	const args = process.argv.slice(process.argv.indexOf("setup") + 1);
 	for (let i = 0; i < args.length - 1; i++) {
@@ -141,7 +120,7 @@ async function setup(): Promise<void> {
 	// Setup on this machine claims serving responsibility here — "mine"
 	// is a local fact, not a synced one.
 	await setEnabled(id, true);
-	console.log(`created ${kindKey} agent "${name}": ${id} from template "${str(template.fields, "name") || template.id.slice(0, 8)}" (enabled on this machine)`);
+	console.log(`created ${kindKey} agent "${name}": ${id} from the space's ${kindKey} template (enabled on this machine)`);
 }
 
 interface Served {

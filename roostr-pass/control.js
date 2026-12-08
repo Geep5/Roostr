@@ -12,6 +12,10 @@
 // works (Chrome's "is being debugged" bar), and answers with the page as the
 // agent reads it (page.js). Stop in the popup (or Cancel on that bar) ends
 // it at once: every command is refused until Resume.
+//
+// The side panel's chat (sidepanel.js) asks Roostr over the same link
+// (linkRequest; harness/src/pass-chat.ts), and hears what Roostr pushes about
+// its chat (onLinkEvent).
 
 import { HOST } from "./pass.js";
 
@@ -309,6 +313,8 @@ export async function ensureLink() {
       } catch {
         return;
       }
+      if (msg.type === "reply") return settleRequest(msg);
+      if (msg.type === "event") return void [...eventListeners].forEach((listen) => listen(msg));
       if (msg.type !== "command") return;
       const answer = await runCommand(msg);
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id: msg.id, ...answer }));
@@ -316,10 +322,46 @@ export async function ensureLink() {
     ws.onclose = () => {
       clearInterval(ping);
       if (socket === ws) socket = null;
+      for (const id of [...requests.keys()]) settleRequest({ id, ok: false, error: "Roostr closed the link" });
       void setLink({ connected: false, error: "Roostr closed the link" });
       reconnectLater();
     };
   } finally {
     opening = false;
   }
+}
+
+// ── The side panel's requests (sidepanel.js, through background.js) ──
+
+const REQUEST_TIMEOUT_MS = 30_000;
+const requests = new Map();
+const eventListeners = new Set();
+
+function settleRequest(msg) {
+  const r = requests.get(msg.id);
+  if (!r) return;
+  requests.delete(msg.id);
+  clearTimeout(r.timer);
+  if (msg.ok) r.resolve(msg.value);
+  else r.reject(new Error(msg.error || "Roostr could not do that."));
+}
+
+/** Ask this computer's Roostr over the link (pass-chat.ts): its answer, or why there is none. */
+export function linkRequest(method, params = {}) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    void ensureLink();
+    return Promise.reject(new Error("Roostr isn't connected on this computer."));
+  }
+  const id = crypto.randomUUID();
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const timer = setTimeout(() => settleRequest({ id, ok: false, error: "Roostr didn't answer in time." }), REQUEST_TIMEOUT_MS);
+  requests.set(id, { resolve, reject, timer });
+  socket.send(JSON.stringify({ type: "request", id, method, params }));
+  return promise;
+}
+
+/** Hear what Roostr pushes about the open chat (new messages, live progress); returns the way to stop. */
+export function onLinkEvent(listen) {
+  eventListeners.add(listen);
+  return () => eventListeners.delete(listen);
 }

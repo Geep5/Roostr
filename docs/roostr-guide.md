@@ -205,6 +205,8 @@ An agent with the `browser` tool uses the person's own Chrome on the computer se
 - When Chrome isn't running on that computer (or Roostr Pass isn't connected), the tool says so and nothing happens: the agent tells you to open Chrome there.
 - It only works in tabs it opened, one page at a time (not inside a page's frames).
 
+**Chat in Chrome's side panel**: Roostr Pass 1.2 has a chat in Chrome's side panel (the popup's **💬 Chat**, or Chrome's side panel menu). Pick a space at the top; you talk with this computer's own agent there - named after the computer, served by it, with `shell_exec`, `web_fetch` and `browser` - on that agent's own page, so it is the same chat the app shows on every device. Roostr makes that agent the first time you chat in a space where this computer has none (it carries `computer_agent` = this computer's machine id, so it is found again and never made twice). Your message tags it; type @ to bring in any other agent of the space, as in the app. Replies show as they come, with what the agent is doing and its screenshots. **About this page** (on by default) adds the tab's title and address to your message - never the page's content. The panel talks to Roostr only through Roostr Pass's link, so it works only while Roostr runs on this computer.
+
 ### Add a new agent
 
 1. "+ New agent" in any agent picker (name it right there) or New object -> Agent.

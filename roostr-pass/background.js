@@ -6,7 +6,7 @@
 // Chrome through (control.js) open.
 
 import { runPass, siteOf, waitingOnYou } from "./pass.js";
-import { controlState, debuggerDetached, ensureLink, idleCheck, resumeControl, stopControl } from "./control.js";
+import { controlState, debuggerDetached, ensureLink, idleCheck, linkRequest, onLinkEvent, resumeControl, stopControl } from "./control.js";
 
 const ALARM = "roostr-pass";
 const CHIME_EVERY_MS = 10 * 60_000;
@@ -95,4 +95,19 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (!handler) return false;
   handler().then(reply);
   return true;
+});
+
+// The side panel's chat (sidepanel.js): its requests go to Roostr over the link, and what
+// Roostr pushes about its chat comes back - the panel never talks to Roostr itself.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "chat") return;
+  void ensureLink();
+  const stop = onLinkEvent((event) => port.postMessage(event));
+  port.onDisconnect.addListener(stop);
+  port.onMessage.addListener(({ id, method, params }) => {
+    linkRequest(method, params).then(
+      (value) => port.postMessage({ type: "reply", id, ok: true, value }),
+      (err) => port.postMessage({ type: "reply", id, ok: false, error: String(err?.message ?? err) }),
+    );
+  });
 });
