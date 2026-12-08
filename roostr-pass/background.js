@@ -2,12 +2,13 @@
 // every minute while it is open, and a few seconds after a watched site's
 // signed-in cookie changes (the person just signed in). While a login waits
 // on the person the badge counts them, a chime sounds and a notification says
-// which (again every 10 minutes while any still waits), and the toolbar
-// icon opens a popup listing them; otherwise the icon opens Roostr itself in
-// the side panel (sidepanel.js). It also keeps the link agents use this
-// Chrome through (control.js) open.
+// which (again every 10 minutes while any still waits), and a click on the
+// toolbar icon takes them to the login page that has waited longest; otherwise
+// the icon opens Roostr itself in the side panel (sidepanel.js) - which is
+// also always on the icon's right-click menu and ⌥⇧R. It also keeps the link
+// agents use this Chrome through (control.js) open.
 
-import { actionMode, loginOfNotification, needingYou, notificationFor, remindDue } from "./attention.js";
+import { actionMode, loginOfNotification, needingYou, nextLogin, notificationFor, remindDue, waitingSince } from "./attention.js";
 import { runPass, siteOf, waitingOnYou } from "./pass.js";
 import { IDLE_MS, adoptTab, controlState, debuggerDetached, ensureLink, idleCheck, linkRequest, resumeControl, stopControl } from "./control.js";
 
@@ -26,7 +27,8 @@ async function chime() {
  * waiting, then every 10 minutes until none do; a login that no longer waits loses its notice.
  */
 async function remind(waiting) {
-  const { remindedAt = 0, notified = [] } = await chrome.storage.session.get(["remindedAt", "notified"]);
+  const { remindedAt = 0, notified = [], since = {} } = await chrome.storage.session.get(["remindedAt", "notified", "since"]);
+  await chrome.storage.session.set({ since: waitingSince(waiting, since) });
   const ids = waiting.map((l) => notificationFor(l).id);
   for (const id of notified) if (!ids.includes(id)) await chrome.notifications.clear(id).catch(() => {});
   if (waiting.length === 0) {
@@ -43,16 +45,37 @@ async function remind(waiting) {
   }
 }
 
-/** The toolbar icon: the popup while something needs the person, else Roostr in the side panel. */
+/** The toolbar icon: a waiting login's page, the popup while something else needs the person, else Roostr in the side panel. */
 async function refreshAction() {
   const [{ last }, state] = await Promise.all([chrome.storage.session.get("last"), controlState()]);
   const controlled = !!state.controller && Date.now() - state.controller.at < IDLE_MS;
   const mode = actionMode({ result: last, controlled, stopped: state.stopped });
   await chrome.action.setPopup({ popup: mode === "popup" ? "popup.html" : "" });
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: mode === "panel" }).catch(() => {});
+  await chrome.action.setTitle({ title: mode === "login" ? "Roostr Ext - sign in (right-click: Open Roostr)" : "Roostr Ext" });
   // Stop and Resume are on the icon's menu too, whatever its click does.
   await chrome.contextMenus.update("roostr-stop", { visible: !state.stopped }).catch(() => {});
   await chrome.contextMenus.update("roostr-resume", { visible: state.stopped }).catch(() => {});
+}
+
+/** Take the person to the login that has waited longest: its open tab if there is one, else a new tab. */
+async function goToNextLogin() {
+  const { last, since = {} } = await chrome.storage.session.get(["last", "since"]);
+  const login = nextLogin(needingYou(last), since);
+  if (!login) return;
+  const host = new URL(login.loginUrl).host;
+  const [open] = await chrome.tabs.query({ url: `*://${host}/*` });
+  if (open?.id !== undefined) {
+    await chrome.tabs.update(open.id, { active: true, url: login.loginUrl });
+    await chrome.windows.update(open.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url: login.loginUrl });
+  }
+}
+
+/** Roostr in the side panel of `windowId` (a click, a menu item or the shortcut is the user gesture it needs). */
+function openRoostr(windowId) {
+  void chrome.sidePanel.open({ windowId }).catch((err) => console.warn("Roostr Ext side panel:", err));
 }
 
 let running = null;
@@ -87,6 +110,7 @@ async function pass() {
 function setUp() {
   chrome.alarms.create(ALARM, { periodInMinutes: 1 });
   chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: "roostr-open", title: "Open Roostr", contexts: ["action"] });
     chrome.contextMenus.create({ id: "roostr-stop", title: "Stop agents using this Chrome", contexts: ["action"] });
     chrome.contextMenus.create({ id: "roostr-resume", title: "Let agents use this Chrome again", contexts: ["action"], visible: false });
     void refreshAction();
@@ -126,9 +150,18 @@ chrome.notifications.onClicked.addListener(async (id) => {
   await chrome.notifications.clear(id);
 });
 
-chrome.contextMenus.onClicked.addListener(({ menuItemId }) => {
+chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
+  if (menuItemId === "roostr-open" && tab?.windowId !== undefined) openRoostr(tab.windowId);
   if (menuItemId === "roostr-stop") void stopControl();
   if (menuItemId === "roostr-resume") void resumeControl();
+});
+
+// A click on the icon while a login waits (no popup, no panel set): its login page.
+chrome.action.onClicked.addListener(() => void goToNextLogin());
+
+// ⌥⇧R: Roostr in the side panel, whatever the icon's click does.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "open-roostr" && tab?.windowId !== undefined) openRoostr(tab.windowId);
 });
 
 // An agent taking or leaving control, Stop and Resume: the icon follows.

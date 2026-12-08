@@ -12,12 +12,30 @@ export function needingYou(result) {
 }
 
 /**
- * What a click on the toolbar icon opens: the popup while something needs the person - a login
- * to sign in to, Roostr unreachable (the one-time setup), an agent in control of this Chrome
- * (its Stop), control stopped (Resume) - and otherwise Roostr itself, in the side panel.
+ * What a click on the toolbar icon does: while a login waits on the person, it takes them to
+ * that login's page ("login" - the longest-waiting first); the popup while something else needs
+ * them - Roostr unreachable (the one-time setup), an agent in control of this Chrome (its Stop),
+ * control stopped (Resume); otherwise Roostr itself, in the side panel. Roostr stays one
+ * right-click (or ⌥⇧R) away in every mode.
  */
 export function actionMode({ result, controlled, stopped }) {
-  return result?.error || needingYou(result).length > 0 || controlled || stopped ? "popup" : "panel";
+  if (!result?.error && needingYou(result).length > 0) return "login";
+  return result?.error || controlled || stopped ? "popup" : "panel";
+}
+
+/**
+ * When each waiting login started waiting: `since` kept, logins no longer waiting dropped, new
+ * ones stamped `now` - so the icon takes the person to them first in, first out.
+ */
+export function waitingSince(waiting, since = {}, now = Date.now()) {
+  const next = {};
+  for (const l of waiting) next[l.id] = since[l.id] ?? now;
+  return next;
+}
+
+/** The login the icon takes the person to: the one waiting longest (then the list's order). */
+export function nextLogin(waiting, since = {}) {
+  return [...waiting].sort((a, b) => (since[a.id] ?? Infinity) - (since[b.id] ?? Infinity))[0] ?? null;
 }
 
 /** Whether the chime and notifications are due: something waits, and the last reminder is 10 minutes old. */
