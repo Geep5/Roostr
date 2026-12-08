@@ -1,24 +1,30 @@
 # Roostr Ext
 
-The Chrome extension that brings Roostr its browser sign-ins from your own
-Chrome (harness/src/pass.ts has the whole story).
+Roostr in Chrome: the Roostr app in Chrome's side panel, your browser sign-ins
+brought to Roostr from your own Chrome (harness/src/pass.ts has that story), and
+Chrome lent to your Roostr agents that list the `browser` tool.
 
 1. `chrome://extensions` → Developer mode → **Load unpacked** → this folder.
 2. Copy the id Chrome shows on Roostr Ext's card, then from the Roostr folder:
    `./glon-odin pass install <extension-id>` (the popup shows this command, with a
    Copy button, until it's done).
-3. Reload Roostr Ext. Its popup lists your browser logins, the ones that need you
-   first: Connected, Checking…, or a Sign in / Switch button.
+3. Reload Roostr Ext.
 
-When a login needs you, Roostr Ext chimes - right away, then every 10 minutes
-until you've signed in (the badge shows how many are waiting).
+**The toolbar icon** opens Roostr in the side panel (sidepanel.js): this computer's
+own web app, http://127.0.0.1:5190/app (`cd harness && bun run service install --web
+<website repo>`), signed in by itself - Roostr mints a session for it through the
+extension's link (harness/src/pass-browser.ts appPairing) and the panel hands it over
+in the address (`#roostr-pair=`).
+
+**When something needs you** the icon opens a popup instead (attention.js): the
+logins waiting for you to sign in (Sign in / Switch), an agent in control of this
+Chrome (Stop), or the one-time setup above; Open Roostr is there too. A login that
+needs you also chimes and shows a Chrome notification (click it to sign in) - right
+away, then every 10 minutes until you've signed in - and the badge counts them.
+Roostr's own "Logins" query lists every login with its status.
+
+**Agents using this Chrome** (control.js, page.js): their tabs open in the
+"🐓 Roostr" tab group, Chrome's "is being debugged" bar shows on them, and Stop is in
+the popup while one works - and always on the icon's right-click menu.
 
 Roostr (the daemon and harness) must run on the same computer as Chrome.
-
-It also lets this computer's Roostr agents that list the `browser` tool use this Chrome
-(control.js, page.js; harness/src/pass-browser.ts): their tabs open in the "🐓 Roostr"
-tab group, and the popup shows "Controlled by <agent>" with Stop while one works.
-
-Its side panel (sidepanel.html, sidepanel.js, chat.js; harness/src/pass-chat.ts) is a chat with
-this computer's own agent in the space you pick - that agent's page chat, the same in the app -
-over the same link. Open it with the popup's 💬 Chat button or Chrome's side panel menu.

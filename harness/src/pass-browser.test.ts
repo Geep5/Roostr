@@ -16,6 +16,8 @@ const turn = { agentId: "agent-1", surface: "obj-1", space: "space-1" };
 const posts: Array<{ surface: string; agentId: string; text: string; files: string[] }> = [];
 const stored: Array<{ name: string; bytes: number; space: string }> = [];
 const FILE = "3f2b6c1e-8a1d-4c55-9b0e-2d7f9a6e4c11";
+let served = true;
+const minted: string[] = [];
 
 let root = "";
 let previousRoot: string | undefined;
@@ -26,6 +28,8 @@ beforeEach(async () => {
 	process.env.GLON_DATA = root;
 	posts.length = 0;
 	stored.length = 0;
+	served = true;
+	minted.length = 0;
 	setBrowserEnv({
 		computer: async () => "Studio Mac",
 		agentName: async () => "Books Agent",
@@ -35,6 +39,11 @@ beforeEach(async () => {
 		},
 		post: async (surface, agentId, text, files) => {
 			posts.push({ surface, agentId, text, files });
+		},
+		webServed: async () => served,
+		uiSession: async (origin) => {
+			minted.push(origin);
+			return { token: "a".repeat(64), expiresAt: 2_000_000_000_000, role: "ui" };
 		},
 	});
 });
@@ -212,4 +221,50 @@ test("browser is a gated built-in: offered and run only when the agent's Tools l
 	// Granted, through the tool's own process and back: no Chrome here, so the plain error.
 	const granted = await dispatchTool("browser", { action: "tabs" }, ctx(["browser"]));
 	expect(granted).toEqual({ content: expect.stringContaining("Chrome isn't open on Studio Mac"), isError: true });
+});
+
+/** Ask Roostr over the open link as the extension does; its reply. */
+async function request(link: BrowserLink, sent: string[], method: string): Promise<Record<string, unknown>> {
+	linkMessage(link, JSON.stringify({ type: "request", id: "r1", method }));
+	for (let i = 0; i < 20 && !sent.some((s) => s.includes('"r1"')); i++) await Promise.resolve();
+	await new Promise((r) => setImmediate(r));
+	return JSON.parse(sent.find((s) => s.includes('"r1"')) ?? "{}") as Record<string, unknown>;
+}
+
+test("the side panel opens this computer's web app with a session minted for its origin", async () => {
+	const sent: string[] = [];
+	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	linkOpened(link);
+	current = link;
+	expect(await request(link, sent, "app")).toEqual({ type: "reply", id: "r1", ok: true, value: { url: "http://127.0.0.1:5190/app", session: { token: "a".repeat(64), expiresAt: 2_000_000_000_000, role: "ui" } } });
+	expect(minted).toEqual(["http://127.0.0.1:5190"]);
+});
+
+test("with the web app off, the panel is told how to turn it on - and no session is minted", async () => {
+	served = false;
+	const sent: string[] = [];
+	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	linkOpened(link);
+	current = link;
+	const reply = await request(link, sent, "app");
+	expect(reply).toMatchObject({ ok: false });
+	expect(String(reply.error)).toContain("bun run service install --web");
+	expect(minted).toEqual([]);
+});
+
+test("the side panel's old chat requests are gone, and a link that isn't the open one gets nothing", async () => {
+	const sent: string[] = [];
+	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	linkOpened(link);
+	current = link;
+	for (const old of ["spaces", "agents", "open", "post", "me", "file"]) {
+		sent.length = 0;
+		expect(await request(link, sent, old)).toMatchObject({ ok: false, error: `unknown request "${old}"` });
+	}
+	const stray: string[] = [];
+	const other: BrowserLink = { send: (t) => void stray.push(t), close: () => {} };
+	linkMessage(other, JSON.stringify({ type: "request", id: "r1", method: "app" }));
+	await new Promise((r) => setImmediate(r));
+	expect(stray).toEqual([]);
+	expect(minted).toEqual([]);
 });

@@ -13,9 +13,9 @@
 // agent reads it (page.js). Stop in the popup (or Cancel on that bar) ends
 // it at once: every command is refused until Resume.
 //
-// The side panel's chat (sidepanel.js) asks Roostr over the same link
-// (linkRequest; harness/src/pass-chat.ts), and hears what Roostr pushes about
-// its chat (onLinkEvent).
+// The side panel (sidepanel.js) asks Roostr over the same link for its web
+// app and a session to open it with (linkRequest; harness/src/pass-browser.ts
+// appPairing).
 
 import { HOST } from "./pass.js";
 
@@ -478,7 +478,6 @@ export async function ensureLink() {
         return;
       }
       if (msg.type === "reply") return settleRequest(msg);
-      if (msg.type === "event") return void [...eventListeners].forEach((listen) => listen(msg));
       if (msg.type !== "command") return;
       const answer = await runCommand(msg);
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id: msg.id, ...answer }));
@@ -499,7 +498,6 @@ export async function ensureLink() {
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const requests = new Map();
-const eventListeners = new Set();
 
 function settleRequest(msg) {
   const r = requests.get(msg.id);
@@ -510,7 +508,7 @@ function settleRequest(msg) {
   else r.reject(new Error(msg.error || "Roostr could not do that."));
 }
 
-/** Ask this computer's Roostr over the link (pass-chat.ts): its answer, or why there is none. */
+/** Ask this computer's Roostr over the link (pass-browser.ts): its answer, or why there is none. */
 export function linkRequest(method, params = {}) {
   if (!socket || socket.readyState !== WebSocket.OPEN) {
     void ensureLink();
@@ -522,10 +520,4 @@ export function linkRequest(method, params = {}) {
   requests.set(id, { resolve, reject, timer });
   socket.send(JSON.stringify({ type: "request", id, method, params }));
   return promise;
-}
-
-/** Hear what Roostr pushes about the open chat (new messages, live progress); returns the way to stop. */
-export function onLinkEvent(listen) {
-  eventListeners.add(listen);
-  return () => eventListeners.delete(listen);
 }

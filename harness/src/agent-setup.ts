@@ -1,9 +1,8 @@
 /**
  * A new agent's fields, made from its space's agent Template of a kind - as
- * `setup` (index.ts) and the computer's own agent (computer-agent.ts) make
- * one: every field of the template but its own, served by this computer,
- * its kind's model, the space's Anthropic credential, and the shell and web
- * tools.
+ * `setup` (index.ts) makes one: every field of the template but its own,
+ * served by this computer, its kind's model, the space's Anthropic
+ * credential, and the shell and web tools.
  */
 import { lv, queryAll, str, sv, type ValueJSON } from "./api";
 import { TEMPLATE_OWN, kindTemplates, seedCatalog } from "./catalog-seeds";

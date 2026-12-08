@@ -21,16 +21,19 @@
  * text reaches it marked as the website's words, never the person's;
  * password values, cookies and storage never leave Chrome.
  *
- * The same link carries the side panel's chat (pass-chat.ts): its requests
- * ({type:"request"}) are answered over it, and what changes in its chat is
- * pushed ({type:"event"}).
+ * The same link opens Roostr in Chrome's side panel: the extension asks
+ * ({type:"request", id, method:"app"}) and the harness answers ({type:
+ * "reply", id, ok, value | error}) with this computer's local web app and a
+ * UI session for it (`appPairing`), which the panel hands the app - so it
+ * opens signed in, with no pairing step.
  */
 
 import { fetchObject, mutate, str } from "./api";
 import { toolImage } from "./attachments";
 import { storeUpload } from "./files";
+import { apiFetch } from "./local-api-auth";
+import { WEB_ORIGIN } from "./web";
 import { thisComputerName } from "./workspace";
-import { chatLinkClosed, chatRequest } from "./pass-chat";
 
 // ── The link ────────────────────────────────────────────────────
 
@@ -76,9 +79,6 @@ export function browserStatus(): BrowserStatus {
 	return link && linkInfo ? { connected: true, ...linkInfo } : { connected: false };
 }
 
-/** What the side panel's chat pushes to the link open now (pass-chat.ts). */
-let push: ((event: Record<string, unknown>) => void) | null = null;
-
 export function linkOpened(next: BrowserLink, now = Date.now()): void {
 	if (link && link !== next) {
 		const old = link;
@@ -87,15 +87,12 @@ export function linkOpened(next: BrowserLink, now = Date.now()): void {
 	}
 	link = next;
 	linkInfo = { since: now, version: "" };
-	push = (event) => next.send(JSON.stringify({ type: "event", ...event }));
 }
 
 export function linkClosed(gone: BrowserLink): void {
 	if (link !== gone) return;
 	link = null;
 	linkInfo = null;
-	if (push) chatLinkClosed(push);
-	push = null;
 	for (const [id, w] of waiting) {
 		clearTimeout(w.timer);
 		w.reject(new NoChrome());
@@ -103,10 +100,24 @@ export function linkClosed(gone: BrowserLink): void {
 	}
 }
 
-/** A request from the side panel (pass-chat.ts): its reply goes back over the same link. */
-async function answerRequest(from: BrowserLink, to: (event: Record<string, unknown>) => void, id: string, method: string, params: Record<string, unknown>): Promise<void> {
+/** A UI session as the store mints it (`/api/local-auth/session`) and the web app keeps it (`roostr-local-pairing`). */
+export interface UiSession {
+	token: string;
+	expiresAt: number;
+	role: string;
+}
+
+/** Roostr for the side panel: the local web app's address and a session bound to its origin. */
+export async function appPairing(): Promise<{ url: string; session: UiSession }> {
+	if (!(await env.webServed())) throw new Error(`Roostr's web app isn't on at ${WEB_ORIGIN} on this computer - turn it on: cd harness && bun run service install --web <path to the website repo>`);
+	return { url: `${WEB_ORIGIN}/app`, session: await env.uiSession(WEB_ORIGIN) };
+}
+
+/** A request from the extension: its reply goes back over the same link. */
+async function answerRequest(from: BrowserLink, id: string, method: string): Promise<void> {
 	try {
-		from.send(JSON.stringify({ type: "reply", id, ok: true, value: await chatRequest(method, params, to) }));
+		if (method !== "app") throw new Error(`unknown request "${method}"`);
+		from.send(JSON.stringify({ type: "reply", id, ok: true, value: await appPairing() }));
 	} catch (err) {
 		from.send(JSON.stringify({ type: "reply", id, ok: false, error: err instanceof Error ? err.message : String(err) }));
 	}
@@ -126,10 +137,7 @@ export function linkMessage(from: BrowserLink, raw: string): void {
 		if (linkInfo) linkInfo.version = typeof msg.version === "string" ? msg.version : "";
 		return;
 	}
-	if (msg.type === "request" && typeof msg.id === "string" && typeof msg.method === "string" && push) {
-		const params = typeof msg.params === "object" && msg.params !== null && !Array.isArray(msg.params) ? (msg.params as Record<string, unknown>) : {};
-		return void answerRequest(from, push, msg.id, msg.method, params);
-	}
+	if (msg.type === "request" && typeof msg.id === "string" && typeof msg.method === "string") return void answerRequest(from, msg.id, msg.method);
 	if (msg.type !== "result" || typeof msg.id !== "string") return;
 	const w = waiting.get(msg.id);
 	if (!w) return;
@@ -260,6 +268,10 @@ export interface BrowserEnv {
 	storeImage(png: Uint8Array, name: string, space: string): Promise<string>;
 	/** A chat message from the agent on `surface` with `files` attached. */
 	post(surface: string, agentId: string, text: string, files: string[]): Promise<void>;
+	/** Whether this computer serves its local web app (service install --web). */
+	webServed(): Promise<boolean>;
+	/** A UI session for `origin`, minted by the store as its pairing does. */
+	uiSession(origin: string): Promise<UiSession>;
 }
 
 const liveEnv: BrowserEnv = {
@@ -268,6 +280,12 @@ const liveEnv: BrowserEnv = {
 	storeImage: async (png, name, space) => (await storeUpload(png, name, "image/png", space)).id,
 	post: async (surface, agentId, text, files) => {
 		await mutate("chat_post", { object_id: surface, text, as_author: agentId, files });
+	},
+	webServed: async () => (await fetch(`${WEB_ORIGIN}/app`, { method: "HEAD", signal: AbortSignal.timeout(3000) }).catch(() => null))?.ok === true,
+	uiSession: async (origin) => {
+		const minted = await apiFetch("/api/local-auth/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ origin }) });
+		if (!minted.ok) throw new Error(`The Roostr store refused a session for the side panel (${minted.status}).`);
+		return (await minted.json()) as UiSession;
 	},
 };
 

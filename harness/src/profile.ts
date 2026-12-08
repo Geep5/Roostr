@@ -1,8 +1,7 @@
 /**
  * The vault key's Nostr profile (kind 0): its name and picture. The app
  * reads and sets it through the harness (authserver.ts `/profile` - the
- * harness owns the key and the relay pool), and Roostr Ext's side panel
- * shows the person by it (pass-chat.ts `me`).
+ * harness owns the key and the relay pool).
  */
 import { SimplePool, finalizeEvent, getPublicKey } from "nostr-tools";
 

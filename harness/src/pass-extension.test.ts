@@ -1,10 +1,12 @@
 /**
- * Roostr Ext's browser control (roostr-pass/control.js, page.js, chat.js):
+ * Roostr Ext (roostr-pass/): the browser control (control.js, page.js) -
  * reconnect backoff, the popup's control line, Stop refusing every command,
  * keys, new-tab adoption, page.js's reading of elements (roles, labels,
- * secret fields, page text, what counts as clickable, text matching) -
- * and, in a real headless Chrome when this computer has one, what page.js
- * lists and clicks on a page of divs with click handlers.
+ * secret fields, page text, what counts as clickable, text matching), and,
+ * in a real headless Chrome when this computer has one, what page.js lists
+ * and clicks on a page of divs with click handlers - and what the toolbar
+ * icon does (attention.js): the popup only while a login needs the person
+ * or an agent is in control, otherwise Roostr in the side panel.
  */
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -13,7 +15,8 @@ import { chromeBinary, credentialPageAction } from "./browser";
 const dir = join(import.meta.dir, "..", "..", "roostr-pass");
 // Plain JavaScript loaded by Chrome, outside the harness's TypeScript.
 const control = await import(join(dir, "control.js"));
-const chat = await import(join(dir, "chat.js"));
+const attention = await import(join(dir, "attention.js"));
+const app = await import(join(dir, "app.js"));
 const pageSource = await Bun.file(join(dir, "page.js")).text();
 const page = new Function(`${pageSource}; const p = globalThis.__roostrPage; delete globalThis.__roostrPage; return p;`)();
 
@@ -77,72 +80,6 @@ test("password, card and one-time-code fields are secret: only filled or not lea
 test("page text is trimmed line by line, blank runs collapsed and capped", () => {
 	expect(page.tidyText("  Invoices \t\n\n\n\n  Due\u00a0 today  ", 100)).toBe("Invoices\n\nDue today");
 	expect(page.tidyText("abcdef", 3)).toBe("abc");
-});
-
-// ── The side panel chat (chat.js) ──
-
-test("replies get Markdown basics: bold, italic, code, links, lists, code blocks and agent mentions", () => {
-	expect(chat.inline("**Paid** *3* `INV-9` [open](https://qbo.intuit.com/x) see https://example.com/a. @Books", ["Books"])).toEqual([
-		{ t: "b", text: "Paid" },
-		{ t: "text", text: " " },
-		{ t: "i", text: "3" },
-		{ t: "text", text: " " },
-		{ t: "code", text: "INV-9" },
-		{ t: "text", text: " " },
-		{ t: "link", text: "open", href: "https://qbo.intuit.com/x" },
-		{ t: "text", text: " see " },
-		{ t: "link", text: "https://example.com/a", href: "https://example.com/a" },
-		{ t: "text", text: ". " },
-		{ t: "mention", text: "@Books" },
-	]);
-	expect(chat.blocks("Unpaid:\n- Acme $40\n- Bolt $12\n\n1. first\n2. second\n```\nraw *text*\n```\nDone")).toEqual([
-		{ type: "p", inline: [{ t: "text", text: "Unpaid:" }] },
-		{ type: "ul", items: [[{ t: "text", text: "Acme $40" }], [{ t: "text", text: "Bolt $12" }]] },
-		{ type: "ol", items: [[{ t: "text", text: "first" }], [{ t: "text", text: "second" }]] },
-		{ type: "code", text: "raw *text*" },
-		{ type: "p", inline: [{ t: "text", text: "Done" }] },
-	]);
-	// A javascript: link is never a link.
-	expect(chat.inline("[x](javascript:alert(1))").every((t: { t: string }) => t.t === "text")).toBe(true);
-});
-
-test("@ opens the agent menu at a word start, and a pick writes @Name as the app's composer does", () => {
-	expect(chat.mentionQuery("ask @boo", 8)).toEqual({ start: 4, query: "boo" });
-	expect(chat.mentionQuery("mail me@example", 15)).toBeNull();
-	expect(chat.mentionQuery("@Books\nnext", 11)).toBeNull();
-	const agents = [{ name: "Sharky's Mac Studio" }, { name: "Books" }, { name: "Notebook keeper" }];
-	expect(chat.matchAgents(agents, "boo").map((a: { name: string }) => a.name)).toEqual(["Books", "Notebook keeper"]);
-	expect(chat.insertMention("ask @boo now", 4, 8, "Books")).toEqual({ text: "ask @Books now", caret: 11 });
-	expect(chat.insertMention("ask @boo", 4, 8, "Books")).toEqual({ text: "ask @Books ", caret: 11 });
-});
-
-test("About this page adds the tab's title and address only, and only for websites", () => {
-	expect(chat.aboutPage({ url: "https://qbo.intuit.com/app/invoices", title: " Invoices \n QuickBooks " })).toBe("About this page: Invoices QuickBooks - https://qbo.intuit.com/app/invoices");
-	expect(chat.aboutPage({ url: "chrome://settings", title: "Settings" })).toBe("");
-	expect(chat.aboutPage(undefined)).toBe("");
-});
-
-test("the person's messages show only their words - older ones lose their tag and page line", () => {
-	const agent = "Sharky's Mac Studio";
-	expect(chat.displayText("@Sharky's Mac Studio (About this page: Invoices (2) - https://qbo.intuit.com/)\nwhat's due?", agent)).toBe("what's due?");
-	expect(chat.displayText("@Sharky's Mac Studio list unpaid invoices", agent)).toBe("list unpaid invoices");
-	expect(chat.displayText("(About this page: X - https://x.com)\nhi", agent)).toBe("hi");
-	// Today's messages, and other mentions, are as typed.
-	expect(chat.displayText("what's due?", agent)).toBe("what's due?");
-	expect(chat.displayText("@Books pay day?", agent)).toBe("@Books pay day?");
-	expect(chat.displayText("@Sharky's Mac Studios rock", agent)).toBe("@Sharky's Mac Studios rock");
-});
-
-test("live progress shows each working agent's step until its run is done", () => {
-	let runs = new Map();
-	runs = chat.foldLive(runs, { run: "r1", agent: "a", kind: "thinking", text: "" });
-	expect(chat.liveLine(runs.get("r1"), "Mac")).toBe("Mac - thinking…");
-	runs = chat.foldLive(runs, { run: "r1", agent: "a", kind: "step", text: "browser open" });
-	expect(chat.liveLine(runs.get("r1"), "Mac")).toBe("Mac - browser open…");
-	runs = chat.foldLive(runs, { run: "r1", agent: "a", kind: "text", text: "Here" });
-	expect(chat.liveLine(runs.get("r1"), "Mac")).toBe("Mac - writing…");
-	runs = chat.foldLive(runs, { run: "r1", agent: "a", kind: "done", text: "" });
-	expect(runs.size).toBe(0);
 });
 
 // ── Doing as much as possible (1.3) ──
@@ -219,11 +156,49 @@ return JSON.stringify({ listed, x, hit: hit.id, out: document.getElementById("ou
 	}
 }, 60_000);
 
-test("a space's picture icon draws as an image, never as text; an emoji as itself; none as its first letter", () => {
-	const webp = "data:image/webp;base64,UklGRkYTAABXRUJQVlA4WAoAAAAwAAAA/wAAiwAASUNDUMgBAAAAAAHI";
-	expect(chat.spaceIcon({ name: "Matcherino", icon: webp })).toEqual({ kind: "image", src: webp });
-	expect(chat.spaceIcon({ name: "Farwell Castle", icon: "🏠" })).toEqual({ kind: "emoji", text: "🏠" });
-	expect(chat.spaceIcon({ name: "yardy", icon: "" })).toEqual({ kind: "letter", text: "Y" });
-	// A long encoded value that isn't a picture is not shown as text either.
-	expect(chat.spaceIcon({ name: "Eaden", icon: "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmc" }).kind).toBe("letter");
+// ── 2.0: Roostr in the side panel; the popup only when something needs you ──
+
+const login = (id: string, state: string, more: Record<string, string> = {}) => ({ id, name: `Login ${id}`, host: "www.x.com", loginUrl: "https://x.com/login", state, ...more });
+
+test("the icon opens the popup only while something needs the person, else Roostr in the side panel", () => {
+	const fine = { logins: [login("a", "connected"), login("b", "waiting"), login("c", "sent")] };
+	expect(attention.actionMode({ result: fine, controlled: false, stopped: false })).toBe("panel");
+	expect(attention.actionMode({ result: { logins: [...fine.logins, login("d", "sign_in")] }, controlled: false, stopped: false })).toBe("popup");
+	expect(attention.actionMode({ result: { logins: [login("e", "other_account")] }, controlled: false, stopped: false })).toBe("popup");
+	// Not set up yet (the native host): the popup says how.
+	expect(attention.actionMode({ result: { error: "not found", unreachable: true, logins: [] }, controlled: false, stopped: false })).toBe("popup");
+	// An agent in control: Stop is in the popup; stopped: Resume is.
+	expect(attention.actionMode({ result: fine, controlled: true, stopped: false })).toBe("popup");
+	expect(attention.actionMode({ result: fine, controlled: false, stopped: true })).toBe("popup");
+	// Before the first pass: Roostr.
+	expect(attention.actionMode({ result: undefined, controlled: false, stopped: false })).toBe("panel");
+	expect(attention.needingYou({ logins: [login("a", "connected"), login("d", "sign_in"), login("e", "other_account")] }).map((l: { id: string }) => l.id)).toEqual(["d", "e"]);
+});
+
+test("reminders come when a login starts waiting, then at most every 10 minutes", () => {
+	const now = 100 * 60_000;
+	expect(attention.remindDue(1, 0, now)).toBe(true);
+	expect(attention.remindDue(1, now - 9 * 60_000, now)).toBe(false);
+	expect(attention.remindDue(2, now - 10 * 60_000, now)).toBe(true);
+	expect(attention.remindDue(0, 0, now)).toBe(false);
+});
+
+test("a login's notification says what it needs, and clicking it finds the login again", () => {
+	expect(attention.notificationFor(login("cred-1", "sign_in", { name: "Matcherino X" }))).toEqual({ id: "login:cred-1", title: "Roostr", message: "Matcherino X needs you to sign in." });
+	expect(attention.notificationFor(login("cred-2", "other_account", { name: "X", account: "@roostr" })).message).toBe("Chrome is signed in to another x.com account - sign in as @roostr.");
+	expect(attention.loginOfNotification("login:cred-1")).toBe("cred-1");
+	expect(attention.loginOfNotification("something-else")).toBe("");
+});
+
+test("the panel opens the app with a kept session while it has an hour left, handed over in the fragment", () => {
+	const now = 1_000_000;
+	const session = { token: "ab".repeat(32), expiresAt: now + 2 * 60 * 60_000, role: "ui" };
+	expect(app.sessionUsable(session, now)).toBe(true);
+	expect(app.sessionUsable({ ...session, expiresAt: now + 30 * 60_000 }, now)).toBe(false);
+	expect(app.sessionUsable({ ...session, token: "short" }, now)).toBe(false);
+	expect(app.sessionUsable({ ...session, role: "service" }, now)).toBe(false);
+	expect(app.sessionUsable(undefined, now)).toBe(false);
+	const url = app.pairingUrl("http://127.0.0.1:5190/app", { ...session, extra: "dropped" });
+	expect(url.startsWith("http://127.0.0.1:5190/app#roostr-pair=")).toBe(true);
+	expect(JSON.parse(decodeURIComponent(url.split("#roostr-pair=")[1]))).toEqual(session);
 });
