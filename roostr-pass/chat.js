@@ -91,6 +91,19 @@ export function insertMention(text, start, caret, name) {
   return { text: `${text.slice(0, start)}${label}${after}`, caret: start + label.length + 1 };
 }
 
+/**
+ * How a space's icon draws: its picture (a data: or https image), its emoji,
+ * or its name's first letter on a tile - as the app's left rail does. A
+ * picture is never written out as text.
+ */
+export function spaceIcon(space) {
+  const icon = (space?.icon ?? "").trim();
+  if (/^data:image\/[\w.+-]+;base64,/i.test(icon) || /^https:\/\//i.test(icon)) return { kind: "image", src: icon };
+  if (icon && !/^[\w+/=:;.,-]{24,}$/.test(icon)) return { kind: "emoji", text: icon };
+  const letter = [...(space?.name ?? "").trim()][0] ?? "?";
+  return { kind: "letter", text: letter.toUpperCase() };
+}
+
 /** What "About this page" adds: the tab's title and address - never its content. "" for pages that aren't websites. */
 export function aboutPage(tab) {
   if (!tab?.url || !/^https?:\/\//i.test(tab.url)) return "";

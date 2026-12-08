@@ -5,7 +5,7 @@
 // progress and their screenshots show as they come. Everything goes through
 // background.js over Roostr Pass's link (harness/src/pass-chat.ts).
 
-import { aboutPage, blocks, composeMessage, foldLive, insertMention, liveLine, matchAgents, mentionQuery } from "./chat.js";
+import { aboutPage, blocks, composeMessage, foldLive, insertMention, liveLine, matchAgents, mentionQuery, spaceIcon } from "./chat.js";
 
 const $ = (id) => document.getElementById(id);
 const log = $("log");
@@ -13,7 +13,9 @@ const draft = $("draft");
 const send = $("send");
 const menu = $("menu");
 const live = $("live");
-const spaceSelect = $("space");
+const spaceBtn = $("spaceBtn");
+const spaceList = $("spaceList");
+let spaces = [];
 const about = $("about");
 
 let space = "";
@@ -158,12 +160,11 @@ async function open(id) {
 
 async function start() {
   try {
-    const spaces = await request("spaces");
+    spaces = await request("spaces");
     const { chatSpace } = await chrome.storage.local.get("chatSpace");
-    spaceSelect.replaceChildren(...spaces.map((s) => el("option", { value: s.id, textContent: `${s.icon ? `${s.icon} ` : ""}${s.name}` })));
     const pick = spaces.some((s) => s.id === chatSpace) ? chatSpace : spaces[0]?.id;
     if (!pick) return problem("You have no spaces yet.");
-    spaceSelect.value = pick;
+    showSpace(pick);
     await open(pick);
   } catch (err) {
     problem(`${err.message ?? err} Roostr must be running on this computer, with Roostr Pass connected (its popup says so).`);
@@ -258,7 +259,39 @@ draft.addEventListener("keydown", (e) => {
   }
 });
 send.addEventListener("click", () => void submit());
-spaceSelect.addEventListener("change", () => void open(spaceSelect.value));
+// The space picker: the chosen space's icon and name; a list of every space with its own icon.
+function iconOf(s) {
+  const icon = spaceIcon(s);
+  if (icon.kind === "image") return el("span", { className: "sicon" }, el("img", { src: icon.src, alt: "" }));
+  return el("span", { className: icon.kind === "letter" ? "sicon letter" : "sicon", textContent: icon.text });
+}
+function showSpace(id) {
+  const s = spaces.find((x) => x.id === id);
+  if (!s) return;
+  spaceBtn.replaceChildren(iconOf(s), el("span", { className: "sname", textContent: s.name }), el("span", { className: "chev", textContent: "▾" }));
+}
+function closeSpaces() {
+  spaceList.hidden = true;
+  spaceBtn.setAttribute("aria-expanded", "false");
+}
+spaceBtn.addEventListener("click", () => {
+  if (!spaceList.hidden) return closeSpaces();
+  spaceList.replaceChildren(
+    ...spaces.map((s) => {
+      const item = el("button", { className: s.id === space ? "on" : "", role: "option" }, iconOf(s), el("span", { textContent: s.name }));
+      item.addEventListener("click", () => {
+        closeSpaces();
+        showSpace(s.id);
+        if (s.id !== space) void open(s.id);
+      });
+      return item;
+    }),
+  );
+  spaceList.hidden = false;
+  spaceBtn.setAttribute("aria-expanded", "true");
+});
+document.addEventListener("click", (e) => !spaceList.hidden && !e.target.closest("#spacePick") && closeSpaces());
+document.addEventListener("keydown", (e) => e.key === "Escape" && closeSpaces());
 
 // "About this page": on unless the person turned it off; it shows which page it is.
 const { aboutOn = true } = await chrome.storage.local.get("aboutOn");

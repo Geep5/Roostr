@@ -209,3 +209,12 @@ return JSON.stringify({ listed, x, hit: hit.id, out: document.getElementById("ou
 		site.stop();
 	}
 }, 60_000);
+
+test("a space's picture icon draws as an image, never as text; an emoji as itself; none as its first letter", () => {
+	const webp = "data:image/webp;base64,UklGRkYTAABXRUJQVlA4WAoAAAAwAAAA/wAAiwAASUNDUMgBAAAAAAHI";
+	expect(chat.spaceIcon({ name: "Matcherino", icon: webp })).toEqual({ kind: "image", src: webp });
+	expect(chat.spaceIcon({ name: "Farwell Castle", icon: "🏠" })).toEqual({ kind: "emoji", text: "🏠" });
+	expect(chat.spaceIcon({ name: "yardy", icon: "" })).toEqual({ kind: "letter", text: "Y" });
+	// A long encoded value that isn't a picture is not shown as text either.
+	expect(chat.spaceIcon({ name: "Eaden", icon: "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmc" }).kind).toBe("letter");
+});
