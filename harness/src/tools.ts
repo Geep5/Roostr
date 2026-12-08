@@ -54,18 +54,20 @@ type Handler = (input: Record<string, unknown>, ctx: ToolContext) => Promise<str
 
 /**
  * Built-ins only an agent's Tools property unlocks: running commands on
- * the serving computer and fetching the web are the two powers an agent
- * could turn against that computer or use to send data out, so an agent
- * has them only while its Tools list them (a support agent that reads mail
+ * the serving computer, fetching the web and driving the person's own
+ * Chrome (signed in as them) are the powers an agent could turn against
+ * that computer or its person, or use to send data out, so an agent has
+ * them only while its Tools list them (a support agent that reads mail
  * from strangers simply doesn't). Everything else is always on. Both
  * checks are the harness's: an unlisted one is refused here before its code
- * runs, and the power itself (roostr.shell, roostr.webPage) is refused by
- * the harness to any tool of an agent without it (tool-harness.ts).
+ * runs, and the power itself (roostr.shell, roostr.webPage, roostr.browser)
+ * is refused by the harness to any tool of an agent without it
+ * (tool-harness.ts).
  */
-const GATED_TOOLS: Readonly<Record<string, true>> = { shell_exec: true, web_fetch: true };
+const GATED_TOOLS: Readonly<Record<string, true>> = { shell_exec: true, web_fetch: true, browser: true };
 
 /** What each gated built-in does, as the prompt names a missing one. */
-const GATED_WHAT: Readonly<Record<string, string>> = { shell_exec: "run commands on this computer (clone repos, install, build)", web_fetch: "read web pages" };
+const GATED_WHAT: Readonly<Record<string, string>> = { shell_exec: "run commands on this computer (clone repos, install, build)", web_fetch: "read web pages", browser: "use the person's own Chrome on this computer, signed in as them, through Roostr Pass" };
 
 /**
  * The prompt line for the gated built-ins the agent lacks, "" when it has

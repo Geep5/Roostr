@@ -61,6 +61,7 @@ import * as sql_query from "./tool-code/sql_query";
 import * as shortcut from "./tool-code/shortcut";
 import * as submit_result from "./tool-code/submit_result";
 import * as web_fetch from "./tool-code/web_fetch";
+import * as browser from "./tool-code/browser";
 import * as jev_score from "./tool-code/jev_score";
 
 /** One shipped tool as its Tool object starts out. */
@@ -146,6 +147,7 @@ export const SHIPPED_TOOLS: ReadonlyArray<[string, ShippedTool]> = [
 	["sql_query", sql_query],
 	["shortcut", shortcut],
 	["web_fetch", web_fetch],
+	["browser", browser],
 	["jev_score", jev_score],
 	["capability_list", capability_list],
 	["capability_request", capability_request],

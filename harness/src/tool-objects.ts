@@ -27,7 +27,7 @@
  *
  * An agent's Tools property (`tools`) links the Tool objects it may call
  * beyond the always-on core: its custom tools, and the gated built-ins
- * (shell_exec, web_fetch - tools.ts GATED_TOOLS). A spawned helper carries
+ * (shell_exec, web_fetch, browser - tools.ts GATED_TOOLS). A spawned helper carries
  * its top-level agent's.
  */
 import { stat } from "node:fs/promises";

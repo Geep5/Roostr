@@ -1,15 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Roostr Pass",
-  "version": "1.0.6",
-  "description": "Brings Roostr a fresh sign-in from this Chrome when one of its logins is signed out.",
+  "version": "1.1.0",
+  "description": "Brings Roostr a fresh sign-in from this Chrome when one of its logins is signed out, and lets your Roostr agents use this Chrome.",
   "permissions": [
     "nativeMessaging",
     "cookies",
     "alarms",
     "storage",
     "favicon",
-    "offscreen"
+    "offscreen",
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "scripting"
   ],
   "host_permissions": [
     "https://*/*",
@@ -33,5 +37,6 @@
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
-  }
+  },
+  "minimum_chrome_version": "116"
 }

@@ -10,11 +10,14 @@ package glon
 //
 //   {"type":"watch"}                          → the harness's GET /pass/watch
 //   {"type":"cookies","id":…,"cookies":[…]}   → its POST /pass/cookies
+//   {"type":"browser"}                        → its POST /pass/browser/ticket {origin}:
+//                                               a one-use ticket for the extension's
+//                                               WebSocket to the harness (the `browser` tool)
 //
 // Each answer is the harness's JSON, or {"error": …}. The host authenticates
 // with this computer's service token (<GLON_DATA>/api-token), so only an
 // extension Chrome lets start it - the one the manifest allows - can reach
-// the two Roostr Pass routes; it never opens the store.
+// the Roostr Pass routes; it never opens the store.
 
 import "core:encoding/json"
 import "core:fmt"
@@ -130,8 +133,8 @@ pass_error :: proc(msg: string) -> []byte {
 	return core.marshal(o)
 }
 
-/* The answer to one message from the extension. */
-pass_answer :: proc(message: []byte) -> []byte {
+/* The answer to one message from the extension at `origin` (Chrome's first argument). */
+pass_answer :: proc(message: []byte, origin: string) -> []byte {
 	parsed, perr := json.parse(message, allocator = context.temp_allocator)
 	if perr != nil do return pass_error("not JSON")
 	switch core.json_str(parsed, "type") {
@@ -146,6 +149,11 @@ pass_answer :: proc(message: []byte) -> []byte {
 		body["id"] = json.String(core.json_str(parsed, "id"))
 		body["cookies"] = cookies
 		reply, err := pass_harness_call("POST", "/pass/cookies", core.marshal(body))
+		return err != "" ? pass_error(err) : reply
+	case "browser":
+		body := make(json.Object, context.temp_allocator)
+		body["origin"] = json.String(origin)
+		reply, err := pass_harness_call("POST", "/pass/browser/ticket", core.marshal(body))
 		return err != "" ? pass_error(err) : reply
 	}
 	return pass_error("unknown message")
@@ -180,7 +188,7 @@ pass_host :: proc() {
 		if size <= 0 || size > PASS_MESSAGE_MAX do return
 		message := make([]byte, size, context.temp_allocator)
 		if !pass_read_exact(message) do return
-		if !pass_write(pass_answer(message)) do return
+		if !pass_write(pass_answer(message, os.args[1])) do return
 		free_all(context.temp_allocator)
 	}
 }

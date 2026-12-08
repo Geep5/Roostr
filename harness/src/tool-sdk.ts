@@ -142,6 +142,7 @@ export interface SentMessage {
 export interface HarnessApi {
 	shell(command: string): Promise<ShellRun>;
 	webPage(url: string): Promise<WebPage>;
+	browser(input: Record<string, unknown>): Promise<string>;
 	credential(service: string, pick: string): Promise<CredentialInfo>;
 	credentialPage(service: string, url: string, script: string, options?: CredentialPageOptions): Promise<CredentialPage>;
 	credentialApi(service: string, path: string, request: CredentialRequest): Promise<CredentialAnswer>;
@@ -272,6 +273,8 @@ export interface Roostr {
 	shell(command: string): Promise<ShellRun>;
 	/** A live http(s) page through this computer's headless Chrome (browserless). Refused unless the agent's Tools list web_fetch. */
 	webPage(url: string): Promise<WebPage>;
+	/** Act in the person's own Chrome on this computer through Roostr Pass (pass-browser.ts): what it did, with the page as the agent reads it. Refused unless the agent's Tools list browser. */
+	browser(input: Record<string, unknown>): Promise<string>;
 	credentials: RoostrCredentials;
 	/** The skills this agent may read: its own space's (its own and everyone's there), narrowed by its Skills; machine skills only while working here, and only with the shell. */
 	skills(): Promise<SkillListing[]>;
@@ -402,6 +405,7 @@ export function createRoostr(context: ToolRunContext, touched: Set<string>, harn
 		log: console.error,
 		shell: (command) => sdkCall(() => harness("shell", [command])),
 		webPage: (url) => sdkCall(() => harness("webPage", [url])),
+		browser: (input) => sdkCall(() => harness("browser", [input])),
 		credentials: {
 			get: (service, pick = "") => sdkCall(() => harness("credential", [service, pick])),
 			page: (service, url, script, options) => sdkCall(() => harness("credentialPage", options ? [service, url, script, options] : [service, url, script])),

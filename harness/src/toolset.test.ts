@@ -102,5 +102,5 @@ test("the prompt names the gated tools an agent lacks and where a person adds th
 	const webOnly = missingToolsNote(new Set(["web_fetch"]));
 	expect(webOnly).toContain("shell_exec");
 	expect(webOnly).not.toContain("web_fetch");
-	expect(missingToolsNote(new Set(["shell_exec", "web_fetch"]))).toBe("");
+	expect(missingToolsNote(new Set(["shell_exec", "web_fetch", "browser"]))).toBe("");
 });

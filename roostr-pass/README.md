@@ -14,3 +14,7 @@ When a login needs you, Roostr Pass chimes - right away, then every 10 minutes
 until you've signed in (the badge shows how many are waiting).
 
 Roostr (the daemon and harness) must run on the same computer as Chrome.
+
+It also lets this computer's Roostr agents that list the `browser` tool use this Chrome
+(control.js, page.js; harness/src/pass-browser.ts): their tabs open in the "🐓 Roostr"
+tab group, and the popup shows "Controlled by <agent>" with Stop while one works.

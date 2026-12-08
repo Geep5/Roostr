@@ -176,6 +176,27 @@
         overflow-wrap: anywhere;
         user-select: all;
       }
+      /* Who controls this Chrome, with Stop: above the logins while it matters. */
+      #control:empty {
+        display: none;
+      }
+      #control {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 8px 8px 0;
+        padding: 9px 10px;
+        border-radius: 8px;
+        background: var(--yellow-bg);
+        font-weight: 600;
+      }
+      #control span {
+        flex: 1;
+        min-width: 0;
+      }
+      #control button.stop {
+        background: var(--red);
+      }
     </style>
   </head>
   <body>
@@ -186,6 +207,7 @@
         <div id="summary">Checking…</div>
       </div>
     </header>
+    <div id="control"></div>
     <div id="out"></div>
     <script type="module" src="popup.js"></script>
   </body>

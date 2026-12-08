@@ -32,6 +32,7 @@ const NEEDS_HARNESS = new Set([
 	"sql_query",
 	"shortcut",
 	"web_fetch",
+	"browser",
 	"jev_score",
 	"memory_upsert_fact",
 	"memory_upsert_milestone",

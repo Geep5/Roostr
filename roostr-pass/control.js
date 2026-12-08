@@ -1,0 +1,325 @@
+// Roostr Pass lets this computer's Roostr agents use this Chrome (the
+// `browser` tool, harness/src/pass-browser.ts).
+//
+// The link: a one-use ticket from Roostr through the native host
+// (`glon-odin`, which holds this computer's Roostr key), then a WebSocket to
+// the harness. Messages both ways keep the service worker alive while Chrome
+// runs - in the background or minimised too - and a dropped link is opened
+// again with backoff (and on the minute alarm).
+//
+// The harness sends commands; each runs in the tabs agents opened here - the
+// "🐓 Roostr" tab group - with Chrome's debugger attached while an agent
+// works (Chrome's "is being debugged" bar), and answers with the page as the
+// agent reads it (page.js). Stop in the popup (or Cancel on that bar) ends
+// it at once: every command is refused until Resume.
+
+import { HOST } from "./pass.js";
+
+export const GROUP_TITLE = "🐓 Roostr";
+/** An agent idle this long no longer controls: its debugger is detached. */
+export const IDLE_MS = 5 * 60_000;
+const MAX_ELEMENTS = 150;
+const MAX_TEXT = 60_000;
+const PING_MS = 20_000;
+
+/** Wait before reconnecting after `failures` failed tries: 1 s, doubling, at most a minute. */
+export function backoff(failures) {
+  return Math.min(60_000, 1000 * 2 ** Math.max(0, failures));
+}
+
+/** The popup's line for who controls this Chrome; "" when nobody does. */
+export function controlLine(state, now = Date.now()) {
+  if (state.stopped) return "Stopped - agents can't use this Chrome until you resume.";
+  const c = state.controller;
+  return c && now - c.at < IDLE_MS ? `🐓 Controlled by ${c.name}` : "";
+}
+
+/** A refusal or failure the harness passes on to the agent. */
+class ControlError extends Error {
+  constructor(message, code = "") {
+    super(message);
+    this.code = code;
+  }
+}
+
+// ── State ───────────────────────────────────────────────────────
+
+/** Tabs agents opened (ids, this browser session). */
+async function agentTabs() {
+  return (await chrome.storage.session.get("agentTabs")).agentTabs ?? [];
+}
+
+async function setAgentTabs(ids) {
+  await chrome.storage.session.set({ agentTabs: ids });
+}
+
+export async function controlState() {
+  const [{ stopped = false }, { controller = null, link = { connected: false } }] = await Promise.all([chrome.storage.local.get("stopped"), chrome.storage.session.get(["controller", "link"])]);
+  return { stopped, controller, link };
+}
+
+// ── The debugger ────────────────────────────────────────────────
+
+const attached = new Set();
+
+async function cdp(tabId, method, params = {}) {
+  if (!attached.has(tabId)) {
+    try {
+      await chrome.debugger.attach({ tabId }, "1.3");
+    } catch (err) {
+      // Still attached from before the service worker restarted.
+      if (!/already attached/i.test(String(err?.message ?? err))) throw err;
+    }
+    attached.add(tabId);
+  }
+  return chrome.debugger.sendCommand({ tabId }, method, params);
+}
+
+async function detachAll() {
+  const ids = new Set([...attached, ...(await agentTabs())]);
+  attached.clear();
+  await Promise.all([...ids].map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {})));
+}
+
+/** Chrome detached the debugger: the tab closed, or the person pressed Cancel on its bar - a Stop. */
+export async function debuggerDetached(source, reason) {
+  attached.delete(source.tabId);
+  if (reason === "canceled_by_user") await stopControl();
+}
+
+/** Stop (the popup, or Cancel on Chrome's debugging bar): nothing more runs until Resume. */
+export async function stopControl() {
+  await chrome.storage.local.set({ stopped: true });
+  await chrome.storage.session.remove("controller");
+  await detachAll();
+}
+
+export async function resumeControl() {
+  await chrome.storage.local.set({ stopped: false });
+}
+
+/** Past IDLE_MS without a command: the agent no longer controls, the bar goes. */
+export async function idleCheck(now = Date.now()) {
+  const { controller } = await chrome.storage.session.get("controller");
+  if (!controller || now - controller.at < IDLE_MS) return;
+  await chrome.storage.session.remove("controller");
+  await detachAll();
+}
+
+// ── Tabs ────────────────────────────────────────────────────────
+
+async function addToGroup(tab) {
+  let { groupId } = await chrome.storage.session.get("groupId");
+  if (groupId !== undefined) {
+    const group = await chrome.tabGroups.get(groupId).catch(() => null);
+    if (!group || group.windowId !== tab.windowId) groupId = undefined;
+  }
+  groupId = await chrome.tabs.group(groupId === undefined ? { tabIds: [tab.id], createProperties: { windowId: tab.windowId } } : { tabIds: [tab.id], groupId });
+  await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: "yellow" });
+  await chrome.storage.session.set({ groupId });
+}
+
+async function requireTab(tab) {
+  if (!(await agentTabs()).includes(tab)) throw new ControlError(`Tab ${tab} isn't one of the Roostr tabs - action tabs lists them; open makes one.`, "gone");
+  const found = await chrome.tabs.get(tab).catch(() => null);
+  if (!found) {
+    await setAgentTabs((await agentTabs()).filter((id) => id !== tab));
+    throw new ControlError(`Tab ${tab} was closed.`, "gone");
+  }
+  return found;
+}
+
+/** Until the tab has loaded (at most 15 s), then a moment for the page to draw. */
+async function settle(tabId) {
+  await new Promise((r) => setTimeout(r, 300));
+  const until = Date.now() + 15_000;
+  while (Date.now() < until) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || tab.status === "complete") break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  await new Promise((r) => setTimeout(r, 400));
+}
+
+/** Run page.js's `name` in the tab. */
+async function inPage(tabId, name, ...args) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["page.js"] });
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: (n, a) => globalThis.__roostrPage[n](...a), args: [name, args] });
+    const value = res?.result;
+    if (value?.error) throw new ControlError(value.error, value.code ?? "");
+    return value;
+  } catch (err) {
+    if (err instanceof ControlError) throw err;
+    throw new ControlError(`Chrome doesn't let extensions into this page (${String(err?.message ?? err)}).`);
+  }
+}
+
+async function snapshot(tabId) {
+  const page = await inPage(tabId, "snapshot", MAX_ELEMENTS, MAX_TEXT);
+  return { tab: tabId, ...page };
+}
+
+async function key(tabId, name, code, keyCode, text) {
+  await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyDown", key: name, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, ...(text ? { text } : {}) });
+  await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+}
+
+// ── Commands ────────────────────────────────────────────────────
+
+const OPS = {
+  async tabs() {
+    const out = [];
+    for (const id of await agentTabs()) {
+      const tab = await chrome.tabs.get(id).catch(() => null);
+      if (tab) out.push({ tab: id, title: tab.title ?? "", url: tab.url ?? "", active: tab.active });
+    }
+    await setAgentTabs(out.map((t) => t.tab));
+    return out;
+  },
+  async open({ url }) {
+    if (!/^https?:\/\//i.test(url)) throw new ControlError("url must be absolute http(s)");
+    const window = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+    const tab = window ? await chrome.tabs.create({ windowId: window.id, url, active: true }) : (await chrome.windows.create({ url, focused: false })).tabs[0];
+    await setAgentTabs([...(await agentTabs()), tab.id]);
+    await addToGroup(tab);
+    await settle(tab.id);
+    return snapshot(tab.id);
+  },
+  async snapshot({ tab }) {
+    await requireTab(tab);
+    return snapshot(tab);
+  },
+  async click({ tab, ref }) {
+    await requireTab(tab);
+    const { x, y } = await inPage(tab, "point", ref);
+    await cdp(tab, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await cdp(tab, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+    await cdp(tab, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+    await settle(tab);
+    return snapshot(tab);
+  },
+  async type({ tab, ref, text, submit }) {
+    await requireTab(tab);
+    await inPage(tab, "focus", ref);
+    if (text) await cdp(tab, "Input.insertText", { text });
+    else await key(tab, "Backspace", "Backspace", 8);
+    if (submit) await key(tab, "Enter", "Enter", 13, "\r");
+    await settle(tab);
+    return snapshot(tab);
+  },
+  async select({ tab, ref, value }) {
+    await requireTab(tab);
+    await inPage(tab, "choose", ref, value);
+    await settle(tab);
+    return snapshot(tab);
+  },
+  async scroll({ tab, direction, ref }) {
+    await requireTab(tab);
+    await inPage(tab, "scroll", direction, ref);
+    await new Promise((r) => setTimeout(r, 300));
+    return snapshot(tab);
+  },
+  async back({ tab }) {
+    await requireTab(tab);
+    await chrome.tabs.goBack(tab).catch(() => {
+      throw new ControlError("There is no page to go back to.");
+    });
+    await settle(tab);
+    return snapshot(tab);
+  },
+  async capture({ tab }) {
+    const found = await requireTab(tab);
+    const shot = await Promise.race([
+      cdp(tab, "Page.captureScreenshot", { format: "png" }),
+      new Promise((_, reject) => setTimeout(() => reject(new ControlError("Chrome took too long to draw the tab (its window may be hidden).")), 15_000)),
+    ]);
+    return { png: shot.data, title: found.title ?? "", url: found.url ?? "" };
+  },
+  async close({ tab }) {
+    await requireTab(tab);
+    attached.delete(tab);
+    await chrome.tabs.remove(tab);
+    await setAgentTabs((await agentTabs()).filter((id) => id !== tab));
+    return { ok: true };
+  },
+};
+
+/** One command from the harness: what to answer. */
+export async function runCommand(msg) {
+  const { stopped } = await chrome.storage.local.get("stopped");
+  if (stopped) return { ok: false, code: "stopped", error: "The person pressed Stop in Roostr Pass." };
+  const op = OPS[msg.op];
+  if (!op) return { ok: false, error: `Roostr Pass ${chrome.runtime.getManifest().version} can't "${msg.op}" - reload it in chrome://extensions.` };
+  await chrome.storage.session.set({ controller: { id: msg.agent?.id ?? "", name: msg.agent?.name || "an agent", at: Date.now() } });
+  try {
+    return { ok: true, value: await op(msg.args ?? {}) };
+  } catch (err) {
+    return { ok: false, error: String(err?.message ?? err), code: err?.code ?? "" };
+  }
+}
+
+// ── The link ────────────────────────────────────────────────────
+
+let socket = null;
+let opening = false;
+let failures = 0;
+let retry = null;
+
+async function setLink(link) {
+  await chrome.storage.session.set({ link });
+}
+
+function reconnectLater() {
+  if (retry) return;
+  retry = setTimeout(() => {
+    retry = null;
+    void ensureLink();
+  }, backoff(failures++));
+}
+
+/** Open the link to this computer's Roostr unless it is open or opening. */
+export async function ensureLink() {
+  if (opening || retry || (socket && socket.readyState <= WebSocket.OPEN)) return;
+  opening = true;
+  try {
+    let answer;
+    try {
+      answer = await chrome.runtime.sendNativeMessage(HOST, { type: "browser" });
+    } catch (err) {
+      answer = { error: String(err?.message ?? err) };
+    }
+    if (!answer?.ticket) {
+      await setLink({ connected: false, error: answer?.error ?? "no answer" });
+      return reconnectLater();
+    }
+    const ws = new WebSocket(`ws://127.0.0.1:${answer.port}/pass/browser?ticket=${answer.ticket}`);
+    socket = ws;
+    let ping = null;
+    ws.onopen = () => {
+      failures = 0;
+      ws.send(JSON.stringify({ type: "hello", version: chrome.runtime.getManifest().version }));
+      ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "ping" })), PING_MS);
+      void setLink({ connected: true });
+    };
+    ws.onmessage = async (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.type !== "command") return;
+      const answer = await runCommand(msg);
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id: msg.id, ...answer }));
+    };
+    ws.onclose = () => {
+      clearInterval(ping);
+      if (socket === ws) socket = null;
+      void setLink({ connected: false, error: "Roostr closed the link" });
+      reconnectLater();
+    };
+  } finally {
+    opening = false;
+  }
+}

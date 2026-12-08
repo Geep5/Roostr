@@ -27,6 +27,7 @@ import { queryPostgres, rowLimit, urlSecrets, type SqlResult } from "./sql";
 import { fileHoldup, skillReady } from "./skillmgr";
 import { listSkills } from "./skills";
 import { scoreWithSkill } from "./jev";
+import { browserAct } from "./pass-browser";
 import type { HarnessServe } from "./tool-host";
 import type { AskMessage, CredentialAnswer, HarnessApi, HarnessMethod, ShellRun } from "./tool-sdk";
 import type { ToolContext } from "./tools";
@@ -242,6 +243,12 @@ export function harnessFor(ctx: ToolContext): HarnessServe {
 				return { ok: false, unavailable: false, reason };
 			}
 			return { ok: true, html: run.stdout.slice(0, WEB_PAGE_CAP) };
+		},
+		browser: async ([input]) => {
+			requireGrant(ctx, "browser");
+			if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("input must be an object");
+			// The chat this turn answers in: the object's, or on the agent's own page the agent's.
+			return browserAct({ agentId: ctx.agentId, surface: ctx.boundObject || ctx.agentId, space: ctx.channelId }, input as Record<string, unknown>);
 		},
 		credential: async ([service, pick]) => {
 			const found = await credentialFor(ctx, textArg(service, "service"), pick === undefined ? "" : textArg(pick, "pick").trim());

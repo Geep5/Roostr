@@ -2,9 +2,11 @@
 // every minute while it is open, and a few seconds after a watched site's
 // signed-in cookie changes (the person just signed in); the badge counts the
 // logins waiting on the person, and a chime sounds when one starts waiting and
-// every 10 minutes while any still is.
+// every 10 minutes while any still is. It also keeps the link agents use this
+// Chrome through (control.js) open.
 
 import { runPass, siteOf, waitingOnYou } from "./pass.js";
+import { controlState, debuggerDetached, ensureLink, idleCheck, resumeControl, stopControl } from "./control.js";
 
 const ALARM = "roostr-pass";
 const CHIME_EVERY_MS = 10 * 60_000;
@@ -56,6 +58,9 @@ async function pass() {
   return running;
 }
 
+// Every wake of the service worker (re)opens the link.
+void ensureLink();
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.alarms.create(ALARM, { periodInMinutes: 1 });
   void pass();
@@ -65,7 +70,10 @@ chrome.runtime.onStartup.addListener(() => {
   void pass();
 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM) void pass();
+  if (alarm.name !== ALARM) return;
+  void pass();
+  void ensureLink();
+  void idleCheck();
 });
 
 let cookieTimer = null;
@@ -79,10 +87,12 @@ chrome.cookies.onChanged.addListener(async ({ cookie, removed }) => {
   cookieTimer = setTimeout(() => void pass(), 3000);
 });
 
+chrome.debugger.onDetach.addListener((source, reason) => void debuggerDetached(source, reason));
+
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-  if (message?.type === "pass") {
-    pass().then(reply);
-    return true;
-  }
-  return false;
+  const handlers = { pass, control: controlState, stop: stopControl, resume: resumeControl };
+  const handler = handlers[message?.type];
+  if (!handler) return false;
+  handler().then(reply);
+  return true;
 });

@@ -19,6 +19,7 @@ import { apiFetch, authorizeLocalRequest, localCors, localPreflight, sessionOrig
 import { loadIdentity, type SpaceJoinLink } from "./nostrsync";
 import { OwnerPairing } from "./owner-pairing";
 import { passDeliver, passWatch } from "./pass";
+import { browserStatus, linkClosed, linkMessage, linkOpened, mintTicket, takeTicket, type BrowserLink } from "./pass-browser";
 
 /** Public identity (npub + hex pubkey) derived from the local nostr key. */
 async function identity(): Promise<{ npub: string; pubkeyHex: string } | { error: string }> {
@@ -138,19 +139,39 @@ async function pairRoute(req: Request, url: URL): Promise<Response> {
 
 /** @param served live set of currently-served agent ids (reported by /agents) */
 export function startAuthServer(served: Set<string>): void {
-	Bun.serve({
+	Bun.serve<{ link: BrowserLink | null }>({
 		port: AUTH_PORT,
 		hostname: "127.0.0.1",
 		// Files arrive as one raw body (any type); keep headroom above Bun's 128 MB default.
 		maxRequestBodySize: 1024 * 1024 * 1024,
 		// A download may wait on a peer-to-peer fetch; Bun's 10 s default would drop it mid-transfer.
 		idleTimeout: 255,
-		fetch: async (req) => {
+		// Roostr Pass's link for the `browser` tool (pass-browser.ts): its socket carries a one-use
+		// ticket from /pass/browser/ticket, which only its native host (the service token) gets.
+		websocket: {
+			open(ws) {
+				const link: BrowserLink = { send: (text) => void ws.send(text), close: () => ws.close() };
+				ws.data.link = link;
+				linkOpened(link);
+			},
+			message(ws, message) {
+				if (ws.data.link) linkMessage(ws.data.link, typeof message === "string" ? message : message.toString());
+			},
+			close(ws) {
+				if (ws.data.link) linkClosed(ws.data.link);
+			},
+		},
+		fetch: async (req, server) => {
 			const url = new URL(req.url);
 			let authorization;
 			try {
 				if (req.method === "OPTIONS") return localPreflight(req, AUTH_PORT);
 				if (url.pathname.startsWith("/pair/")) return await pairRoute(req, url);
+				if (url.pathname === "/pass/browser" && req.method === "GET" && req.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+					const allowed = validLocalHost(req.headers.get("Host"), AUTH_PORT) && takeTicket(url.searchParams.get("ticket") ?? "", req.headers.get("Origin") ?? "");
+					if (!allowed) return new Response("ticket refused", { status: 403 });
+					return server.upgrade(req, { data: { link: null } }) ? undefined : new Response("upgrade failed", { status: 400 });
+				}
 				authorization = await authorizeLocalRequest(req, AUTH_PORT);
 			} catch {
 				return new Response("authentication unavailable", { status: 503 });
@@ -206,6 +227,16 @@ export function startAuthServer(served: Set<string>): void {
 						return json({ error: error instanceof Error ? error.message : String(error) }, 400);
 					}
 				}
+				// The browser link's ticket (pass-browser.ts), for the extension's origin the native host names.
+				if (url.pathname === "/pass/browser/ticket" && req.method === "POST") {
+					if (authorization.role !== "service") return json({ error: "Roostr Pass only." }, 403);
+					const body = (await req.json().catch(() => null)) as { origin?: unknown } | null;
+					const ticket = typeof body?.origin === "string" ? mintTicket(body.origin) : null;
+					if (!ticket) return json({ error: "origin must be the extension's (chrome-extension://<id>/)." }, 400);
+					return json({ ticket, port: AUTH_PORT });
+				}
+				// Whether a Chrome with Roostr Pass is connected here.
+				if (url.pathname === "/pass/browser" && req.method === "GET") return json(browserStatus());
 				// Connect (a Google sign-in; and Disconnect, which stops one) runs on whichever paired
 				// computer is asked: the sign-in opens here and the login is saved on the credential. Check
 				// runs only on the computer its Served by names; anyone else gets a 409 naming that computer.

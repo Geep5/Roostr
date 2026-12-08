@@ -1,3 +1,5 @@
+import { controlLine } from "./control.js";
+
 // The popup: every Roostr login this Chrome looks after, and what each needs -
 // the ones waiting on the person first.
 
@@ -91,3 +93,19 @@ function render(result) {
 }
 
 chrome.runtime.sendMessage({ type: "pass" }).then(render, (err) => render({ error: String(err?.message ?? err), logins: [] }));
+
+// Who controls this Chrome: "Controlled by <agent>" with Stop, or Stopped with Resume.
+const control = document.getElementById("control");
+
+async function renderControl() {
+  const state = await chrome.runtime.sendMessage({ type: "control" });
+  const line = controlLine(state);
+  if (!line) return control.replaceChildren();
+  const button = state.stopped
+    ? el("button", { textContent: "Resume", onclick: () => chrome.runtime.sendMessage({ type: "resume" }).then(renderControl) })
+    : el("button", { className: "stop", textContent: "Stop", onclick: () => chrome.runtime.sendMessage({ type: "stop" }).then(renderControl) });
+  control.replaceChildren(el("span", { textContent: line }), button);
+}
+
+void renderControl();
+chrome.storage.onChanged.addListener(() => void renderControl());
