@@ -46,7 +46,7 @@ import { ensureBuiltinTools, ensureBuiltinToolsEverywhere } from "./tool-objects
 import { migrateCapabilities } from "./migrate-capabilities";
 import { runBootSteps } from "./boot";
 import { startDiscordManager } from "./discord";
-import { addressableAgents, answersGuestQuestion, chatBlocks, frameMessage, ingestIntoChat, ingestedOriginBlocks, mentions, pendingMessages, reactionWake, setMark, spaceOfObject } from "./surfaces";
+import { addressableAgents, answersGuestQuestion, chatBlocks, frameMessage, ingestIntoChat, ingestedOriginBlocks, mentions, messageTags, pendingMessages, reactionWake, setMark, spaceOfObject } from "./surfaces";
 import { isReaction } from "./reactions";
 import { fileNames } from "./attachments";
 import { defaultSpaceId } from "./spacemap";
@@ -263,7 +263,9 @@ async function ingestSurface(s: Served, origin: ConvRef): Promise<ConvRef | null
 		if (fresh.length === 0) return null;
 		const files = fresh.flatMap((p) => p.files);
 		const framed = frameMessage(surface, origin, fresh, await fileNames(files));
-		await ingestIntoChat(conv, origin, fresh[fresh.length - 1].author || "user", framed, fresh[fresh.length - 1].blockId, files);
+		// What the messages are about but don't say (the page the side panel's browser shows): the model's alone.
+		const context = fresh.flatMap((p) => (p.context ? [p.context] : [])).join("\n");
+		await ingestIntoChat(conv, origin, fresh[fresh.length - 1].author || "user", framed, fresh[fresh.length - 1].blockId, files, context);
 		return conv;
 	} finally {
 		ingesting.delete(lock);
@@ -916,8 +918,8 @@ async function serve(): Promise<void> {
 	}
 
 	/**
-	 * Wake every agent of the space the newest discussion message @-mentions,
-	 * or answers (an agent replying to that agent's question); or, when it is
+	 * Wake every agent of the space the newest discussion message @-mentions
+	 * or tags (meta `tags`), or answers (an agent replying to that agent's question); or, when it is
 	 * a reaction, the one agent that acts on it (`reactionWake`). The woken
 	 * agent's own pendingMessages decides again, so a reaction it already
 	 * took (marked, or copied into its transcript) never runs twice.
@@ -941,7 +943,7 @@ async function serve(): Promise<void> {
 			if (!agent) continue;
 			const name = str(agent.fields, "name");
 			if (!name) continue;
-			if (!mentions(text, name) && !(await answersGuestQuestion(msgs, msgs.length - 1, aid))) continue;
+			if (!messageTags(newest).includes(aid) && !mentions(text, name) && !(await answersGuestQuestion(msgs, msgs.length - 1, aid))) continue;
 			if (!(await runsAgentHere(obj.id, aid))) continue;
 			const s2 = await adoptForObject(obj, aid);
 			if (s2) void drive(s2, humanRef(obj.id));

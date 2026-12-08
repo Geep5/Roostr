@@ -48,7 +48,7 @@ export interface CompactionConfig {
 }
 
 export type ClassifiedItem =
-	| { kind: "user_text"; blockId: string; text: string; author: string }
+	| { kind: "user_text"; blockId: string; text: string; author: string; context?: string }
 	| { kind: "assistant_text"; blockId: string; text: string }
 	/** One thinking block the model wrote before a tool call, kept verbatim (signature included) for the API. */
 	| { kind: "assistant_thinking"; blockId: string; block: ThinkingContent }

@@ -84,6 +84,13 @@ export interface PendingMessage {
 	text: string;
 	/** File object ids attached to the message (pasted images), from meta `files`. */
 	files: string[];
+	/** What the message is about that its author didn't write (meta `context`: the page their browser shows) - for the agent, never shown. */
+	context?: string;
+}
+
+/** The agent ids a message is addressed to without an @Name in its text (meta `tags`, comma-joined). */
+export function messageTags(meta: Record<string, string>): string[] {
+	return (meta["tags"] ?? "").split(",").filter(Boolean);
 }
 
 /** A conversation's message blocks, in append order. */
@@ -165,10 +172,11 @@ export async function answersGuestQuestion(msgs: ChatRow[], at: number, agentId:
  *
  * `addressedAs`: the agent's name. Only messages that @-mention it are its
  * to answer - a person's, or another agent's that tagged it ("@Marco Dev
- * Bot, which tournaments?") - plus an agent's answer to a question it asked
- * (answersGuestQuestion), and a reaction it is the one to act on
- * (`reactionWake`; its text is the reaction's context). On every object,
- * the agent's own page included: nothing else wakes an agent.
+ * Bot, which tournaments?"), or that name its id in `tags` (the side panel
+ * tags its agent without "@Name" in the words) - plus an agent's answer to
+ * a question it asked (answersGuestQuestion), and a reaction it is the one
+ * to act on (`reactionWake`; its text is the reaction's context). On every
+ * object, the agent's own page included: nothing else wakes an agent.
  */
 export async function pendingMessages(obj: ObjectJSON, ref: ConvRef, agentId: string, addressedAs: string): Promise<PendingMessage[]> {
 	if (!isHuman(ref)) return [];
@@ -220,8 +228,8 @@ export async function pendingMessages(obj: ObjectJSON, ref: ConvRef, agentId: st
 		}
 		const text = meta["text"] ?? "";
 		// An agent answers what is addressed to it, whoever wrote it.
-		if (!mentions(text, addressedAs) && !(await answersGuestQuestion(msgs, at, agentId))) continue;
-		pending.push({ blockId: id, author, text, files: messageFiles(meta) });
+		if (!messageTags(meta).includes(agentId) && !mentions(text, addressedAs) && !(await answersGuestQuestion(msgs, at, agentId))) continue;
+		pending.push({ blockId: id, author, text, files: messageFiles(meta), ...(meta["context"] ? { context: meta["context"] } : {}) });
 	}
 
 	// Never-spoken surface with no mark: only the newest message is live
@@ -483,12 +491,15 @@ export function frameMessage(surface: ObjectJSON, ref: ConvRef, pending: Pending
  * `originBlock` is the source message's block id - the identity that makes
  * ingestion idempotent across machines and lost marks. `files` are the
  * message's attached File ids, kept as the copy's meta `files` so the turn
- * shows the model the images (attachments.ts). */
-export async function ingestIntoChat(dest: ConvRef, origin: ConvRef, author: string, text: string, originBlock = "", files: string[] = []): Promise<void> {
+ * shows the model the images (attachments.ts); `context` (what the message
+ * is about but doesn't say) is kept as meta `context`, which only the model
+ * reads (conversation.ts). */
+export async function ingestIntoChat(dest: ConvRef, origin: ConvRef, author: string, text: string, originBlock = "", files: string[] = [], context = ""): Promise<void> {
 	// Keep the source object and thread for navigation. Mailbox messages carry
 	// their immutable id in origin_block, so retries do not duplicate context.
 	const meta: Record<string, string> = { author, text, origin: origin.objectId, origin_thread: origin.threadId, origin_block: originBlock, ts: String(Date.now()) };
 	if (files.length) meta["files"] = files.join(",");
+	if (context) meta["context"] = context;
 	await addConvBlock(dest, {
 		id: crypto.randomUUID(),
 		childrenIds: [],

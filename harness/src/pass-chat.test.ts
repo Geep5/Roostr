@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ObjectJSON, QueryRow } from "./api";
 import { pickComputerAgent } from "./computer-agent";
 import { linkClosed, linkMessage, linkOpened, type BrowserLink } from "./pass-browser";
-import { chatAgents, setChatEnv, withDefaultTag, type ChatAgent, type ChatEnv } from "./pass-chat";
+import { chatAgents, defaultTags, setChatEnv, type ChatAgent, type ChatEnv } from "./pass-chat";
 import type { LiveEvent } from "./types";
 
 const MAC: ChatAgent = { id: "11111111-1111-4111-8111-111111111111", name: "Sharky's Mac Studio", icon: "🖥️" };
@@ -22,7 +22,8 @@ function page(id: string, lines: Array<[string, number, string, string?]>): Obje
 	return { id, typeKey: "agent", fields: { name: { stringValue: MAC.name } }, blocks: [{ id: "__discussion__", childrenIds: messages.map((m) => m.id), content: {} }, ...messages] } as unknown as ObjectJSON;
 }
 
-let posted: Array<[string, string]> = [];
+let posted: Array<[string, string, { tags: string[]; context: string }]> = [];
+let profileReads = 0;
 let onObject: (id: string) => void = () => {};
 let onLive: (e: LiveEvent) => void = () => {};
 let current: BrowserLink | null = null;
@@ -30,6 +31,7 @@ const objects = new Map<string, ObjectJSON>();
 
 beforeEach(() => {
 	posted = [];
+	profileReads = 0;
 	objects.clear();
 	objects.set(MAC.id, page(MAC.id, [["npub-person", 1, "@Sharky's Mac Studio hi"], [MAC.id, 2, "Hello **there**", "file-1"]]));
 	objects.set(BOOKS.id, page(BOOKS.id, []));
@@ -38,10 +40,14 @@ beforeEach(() => {
 		agents: async () => [MAC, BOOKS],
 		computerAgent: async () => MAC,
 		object: async (id) => objects.get(id) ?? Promise.reject(new Error("no such object")),
-		post: async (object, text) => {
-			posted.push([object, text]);
+		post: async (object, text, extra) => {
+			posted.push([object, text, extra]);
 		},
 		image: async () => ({ mime: "image/png", data: "AAAA" }),
+		profile: async () => {
+			profileReads++;
+			return { name: "Sharky", picture: "data:image/png;base64,AAAA" };
+		},
 		follow: (o, l) => {
 			onObject = o;
 			onLive = l;
@@ -84,20 +90,27 @@ test("requests are answered only over the open, ticketed link", async () => {
 	expect(await ask(current!, sent, "nope")).toMatchObject({ ok: false, error: 'unknown request "nope"' });
 });
 
-test("a message tags this computer's agent unless it @-mentions an agent of the space", async () => {
-	expect(withDefaultTag("  list unpaid invoices ", [MAC, BOOKS], MAC)).toBe("@Sharky's Mac Studio list unpaid invoices");
-	expect(withDefaultTag("@books what's due?", [MAC, BOOKS], MAC)).toBe("@books what's due?");
-	expect(withDefaultTag("ask @Sharky's Mac Studio to check", [MAC, BOOKS], MAC)).toBe("ask @Sharky's Mac Studio to check");
+test("the person's words go as they typed them: the agent is tagged, the page goes beside them as context", async () => {
+	expect(defaultTags("list unpaid invoices", [MAC, BOOKS], MAC)).toEqual([MAC.id]);
+	expect(defaultTags("@books what's due?", [MAC, BOOKS], MAC)).toEqual([]);
+	expect(defaultTags("ask @Sharky's Mac Studio to check", [MAC, BOOKS], MAC)).toEqual([]);
 	// "@Bookshelf" is not a mention of Books.
-	expect(withDefaultTag("@Bookshelf", [MAC, BOOKS], MAC)).toBe("@Sharky's Mac Studio @Bookshelf");
+	expect(defaultTags("@Bookshelf", [MAC, BOOKS], MAC)).toEqual([MAC.id]);
 	const sent = openLink();
-	await ask(current!, sent, "post", { space: "space-1", text: "(About this page: QuickBooks - https://qbo.intuit.com/)\nwhat's on this page?" });
+	await ask(current!, sent, "post", { space: "space-1", text: "what's on this page?", context: "About this page: QuickBooks - https://qbo.intuit.com/" });
 	await ask(current!, sent, "post", { space: "space-1", text: "@Books pay day?" });
-	// The chat is the agent's own page; the person posts (no agent author).
+	// The chat is the agent's own page; the person posts (no agent author), no "@Name" or page line in the words.
 	expect(posted).toEqual([
-		[MAC.id, "@Sharky's Mac Studio (About this page: QuickBooks - https://qbo.intuit.com/)\nwhat's on this page?"],
-		[MAC.id, "@Books pay day?"],
+		[MAC.id, "what's on this page?", { tags: [MAC.id], context: "About this page: QuickBooks - https://qbo.intuit.com/" }],
+		[MAC.id, "@Books pay day?", { tags: [], context: "" }],
 	]);
+});
+
+test("me is the person's Roostr profile, read once a while", async () => {
+	const sent = openLink();
+	expect(await ask(current!, sent, "me")).toMatchObject({ ok: true, value: { name: "Sharky", picture: "data:image/png;base64,AAAA" } });
+	await ask(current!, sent, "me");
+	expect(profileReads).toBe(1);
 });
 
 test("open shows the agent's page chat, then pushes its new messages and live progress - and nothing else's", async () => {

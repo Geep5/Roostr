@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Roostr Ext",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Brings Roostr a fresh sign-in from this Chrome when one of its logins is signed out, lets your Roostr agents use this Chrome, and chats with them in the side panel.",
   "permissions": [
     "nativeMessaging",

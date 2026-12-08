@@ -117,11 +117,20 @@ test("@ opens the agent menu at a word start, and a pick writes @Name as the app
 });
 
 test("About this page adds the tab's title and address only, and only for websites", () => {
-	expect(chat.aboutPage({ url: "https://qbo.intuit.com/app/invoices", title: " Invoices \n QuickBooks " })).toBe("(About this page: Invoices QuickBooks - https://qbo.intuit.com/app/invoices)");
+	expect(chat.aboutPage({ url: "https://qbo.intuit.com/app/invoices", title: " Invoices \n QuickBooks " })).toBe("About this page: Invoices QuickBooks - https://qbo.intuit.com/app/invoices");
 	expect(chat.aboutPage({ url: "chrome://settings", title: "Settings" })).toBe("");
 	expect(chat.aboutPage(undefined)).toBe("");
-	expect(chat.composeMessage(" what's due? ", "(About this page: X - https://x.com)")).toBe("(About this page: X - https://x.com)\nwhat's due?");
-	expect(chat.composeMessage("hi", "")).toBe("hi");
+});
+
+test("the person's messages show only their words - older ones lose their tag and page line", () => {
+	const agent = "Sharky's Mac Studio";
+	expect(chat.displayText("@Sharky's Mac Studio (About this page: Invoices (2) - https://qbo.intuit.com/)\nwhat's due?", agent)).toBe("what's due?");
+	expect(chat.displayText("@Sharky's Mac Studio list unpaid invoices", agent)).toBe("list unpaid invoices");
+	expect(chat.displayText("(About this page: X - https://x.com)\nhi", agent)).toBe("hi");
+	// Today's messages, and other mentions, are as typed.
+	expect(chat.displayText("what's due?", agent)).toBe("what's due?");
+	expect(chat.displayText("@Books pay day?", agent)).toBe("@Books pay day?");
+	expect(chat.displayText("@Sharky's Mac Studios rock", agent)).toBe("@Sharky's Mac Studios rock");
 });
 
 test("live progress shows each working agent's step until its run is done", () => {

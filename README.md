@@ -253,8 +253,11 @@ on the agent: put it in an object's `agent` property, or in a type's template's
 `agent` property so every object created from that template starts with it.
 
 To address an agent: `POST /api/mutate` `chat_post` with `@<AgentName>` in the
-text on the object's `__discussion__` thread. A mention is the wake signal;
-nothing answers uninvited. The reply lands in the same thread.
+text on the object's `__discussion__` thread - or its id in `tags` (a list of
+agent ids), which wakes it the same way without the name in the words. A mention
+or a tag is the wake signal; nothing answers uninvited. The reply lands in the
+same thread. `context` (a string, at most 4 KB) is what the message is about but
+doesn't say - the agents read it beside the text, no chat shows it.
 
 ### Verifying an agent is working
 

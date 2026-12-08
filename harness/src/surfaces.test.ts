@@ -90,6 +90,16 @@ test("a same-millisecond tie falls back to block order", async () => {
 	expect((await pendingMessages(obj, humanRef(obj.id), AGENT, NAME)).map((p) => p.text)).toEqual(["@Agent after the mark"]);
 });
 
+test("a message that tags the agent by id (no @Name in its words) is its, with its context", async () => {
+	const tagged = { ...msg("m2", HUMAN, 200, "what's on this page?") } as BlockJSON;
+	tagged.content.custom!.meta = { ...tagged.content.custom!.meta, tags: `${OTHER_AGENT},${AGENT}`, context: "About this page: Invoices - https://qbo.intuit.com/" };
+	const other = { ...msg("m3", HUMAN, 300, "and this?") } as BlockJSON;
+	other.content.custom!.meta = { ...other.content.custom!.meta, tags: OTHER_AGENT };
+	const obj = objectWith("tagged", { threadId: HUMAN_THREAD, order: [msg("m1", AGENT, 100, "hi"), tagged, other] });
+	await setMark(humanRef(obj.id), "m1");
+	expect(await pendingMessages(obj, humanRef(obj.id), AGENT, NAME)).toEqual([{ blockId: "m2", author: HUMAN, text: "what's on this page?", files: [], context: "About this page: Invoices - https://qbo.intuit.com/" }]);
+});
+
 test("pending is chronological, so the caller's watermark only moves forward", async () => {
 	// Merge order puts the newest message in the middle; the caller marks
 	// pending[last], which must be the newest by time or an already-handled

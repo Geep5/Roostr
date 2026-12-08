@@ -160,6 +160,19 @@
         flex-direction: column;
         gap: 8px;
       }
+      /* One message: who (avatar or emoji, and name) over the bubble; the person's on the right. */
+      .row {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+      }
+      .row.mine {
+        align-items: flex-end;
+      }
+      .row.sending {
+        opacity: 0.6;
+      }
       .msg {
         max-width: 88%;
         padding: 7px 10px;
@@ -169,18 +182,36 @@
         overflow-wrap: anywhere;
       }
       .msg.mine {
-        align-self: flex-end;
         background: var(--mine);
         border-color: transparent;
       }
-      .msg.sending {
-        opacity: 0.6;
-      }
       .who {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         font-size: 11.5px;
         font-weight: 650;
         color: var(--muted);
-        margin-bottom: 2px;
+      }
+      .avatar {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex: none;
+      }
+      .avatar.letter {
+        display: grid;
+        place-items: center;
+        background: var(--mine);
+        color: var(--fg);
+        font-size: 10px;
+      }
+      .avatar.emoji {
+        width: auto;
+        height: auto;
+        border-radius: 0;
+        font-size: 14px;
       }
       .msg p {
         margin: 0;

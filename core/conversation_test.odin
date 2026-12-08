@@ -324,6 +324,47 @@ chat_post_carries_attached_files :: proc(t: ^testing.T) {
 }
 
 @(test)
+chat_post_keeps_context_and_tags_out_of_the_text :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	v := Vault{changes = make([dynamic]Change, context.temp_allocator)}
+	created, _ := apply(&v, "create", params({"type_key", "note"}, {"name", "Chat"}))
+	object_id := json_str(created, "id")
+	list := proc(values: ..string) -> json.Value {
+		out := make(json.Array, 0, len(values), context.temp_allocator)
+		for value in values do append(&out, json.String(value))
+		return out
+	}
+	with := params({"object_id", object_id}, {"text", "what's on this page?"}, {"context", "About this page: Invoices - https://qbo.intuit.com/"})
+	with["tags"] = list("agent-a", "agent-b")
+	posted, err := apply(&v, "chat_post", with)
+	testing.expect(t, err == "", err)
+	meta_of := proc(st: ^Object_State, id, key: string) -> (string, bool) {
+		for &b in st.blocks {
+			if b.id != id do continue
+			for p in b.content.custom.meta do if p.key == key do return p.value, true
+		}
+		return "", false
+	}
+	id := json_str(posted, "id")
+	text, _ := meta_of(state_of(&v, object_id), id, "text")
+	testing.expect_value(t, text, "what's on this page?")
+	about, has_about := meta_of(state_of(&v, object_id), id, "context")
+	testing.expect(t, has_about, "context lands on the message meta")
+	testing.expect_value(t, about, "About this page: Invoices - https://qbo.intuit.com/")
+	tags, has_tags := meta_of(state_of(&v, object_id), id, "tags")
+	testing.expect(t, has_tags, "tags land on the message meta")
+	testing.expect_value(t, tags, "agent-a,agent-b")
+	// Tags are agent ids: a comma or a non-list is refused.
+	bad := params({"object_id", object_id}, {"text", "x"})
+	bad["tags"] = list("a,b")
+	_, bad_err := apply(&v, "chat_post", bad)
+	testing.expect(t, bad_err != "", "a tag with a comma is refused")
+	not_list := params({"object_id", object_id}, {"text", "x"}, {"tags", "agent-a"})
+	_, not_list_err := apply(&v, "chat_post", not_list)
+	testing.expect(t, not_list_err != "", "tags must be a list")
+}
+
+@(test)
 conversation_keeps_fields_it_cannot_name :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	// A thread opened by a newer client, then edited by this build: the

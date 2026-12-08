@@ -77,7 +77,7 @@ export function classifyBlocks(object: ObjectJSON, agentId: string, threadId = H
 				}
 				const text = meta["text"] ?? "";
 				if (author === agentId) items.push({ kind: "assistant_text", blockId: cid, text });
-				else items.push({ kind: "user_text", blockId: cid, text, author });
+				else items.push({ kind: "user_text", blockId: cid, text, author, ...(meta["context"] ? { context: meta["context"] } : {}) });
 				break;
 			}
 			case BLOCK_TOOL_USE:
@@ -235,8 +235,11 @@ export function groupIntoTurns(items: ClassifiedItem[], attachments: ReadonlyMap
 	};
 	const contentOf = (item: ClassifiedItem): AnthropicContent | null => {
 		switch (item.kind) {
-			case "user_text":
-				return { type: "text", text: item.author ? `[from ${item.author}] ${item.text}` : item.text };
+			case "user_text": {
+				// A message's context (the page the person's browser shows) is for the model only: no chat shows it.
+				const text = item.context ? `${item.text}\n\n[context: ${item.context}]` : item.text;
+				return { type: "text", text: item.author ? `[from ${item.author}] ${text}` : text };
+			}
 			case "assistant_text":
 				return item.text.length > 0 ? { type: "text", text: item.text } : null;
 			case "assistant_thinking":

@@ -51,3 +51,10 @@ test("a call with no note is just the call", () => {
 	const obj = thread([block("c", BLOCK_TOOL_USE, { tool_use_id: "t1", tool_name: "object_get", input: "{}" })]);
 	expect(classifyBlocks(obj, AGENT, THREAD).map((i) => i.kind)).toEqual(["tool_use"]);
 });
+
+test("a message's context reaches the model beside its words, never as its words", () => {
+	const obj = thread([block("u", "chat", { author: "person", text: "what's due?", context: "About this page: Invoices - https://qbo.intuit.com/" })]);
+	const items = classifyBlocks(obj, AGENT, THREAD);
+	expect(items[0]).toMatchObject({ kind: "user_text", text: "what's due?", context: "About this page: Invoices - https://qbo.intuit.com/" });
+	expect(groupIntoTurns(items)[0].content).toEqual([{ type: "text", text: "[from person] what's due?\n\n[context: About this page: Invoices - https://qbo.intuit.com/]" }]);
+});

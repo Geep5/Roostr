@@ -666,6 +666,25 @@ mutation_plan_action :: proc(parsed: json.Value, input: Mutation_Input) -> (Muta
 		if reply := json_str(parsed, "reply_to"); reply != "" {
 			append(&meta, Str_Pair{key = "replyTo", value = reply})
 		}
+		// `context`: what the message is about that the person didn't write (the page their
+		// browser shows): for the agents answering it, never part of the text shown. 4 KB at most.
+		if about := json_str(parsed, "context"); about != "" {
+			if len(about) > 4096 do return plan, "context is too long"
+			append(&meta, Str_Pair{key = "context", value = about})
+		}
+		// `tags`: agent ids the message is addressed to without an @Name in its text,
+		// stored comma-joined (the harness wakes them as it wakes a mention).
+		if tags_value, has_tags := json_field(parsed, "tags"); has_tags {
+			tag_list, is_array := tags_value.(json.Array)
+			if !is_array do return plan, "tags must be a list of agent ids"
+			tags := make([dynamic]string, context.temp_allocator)
+			for item in tag_list {
+				tag, is_string := item.(json.String)
+				if !is_string || tag == "" || strings.contains(string(tag), ",") do return plan, "tags must be a list of agent ids"
+				append(&tags, string(tag))
+			}
+			if len(tags) > 0 do append(&meta, Str_Pair{key = "tags", value = strings.join(tags[:], ",", context.temp_allocator)})
+		}
 		if reaction != "" {
 			append(&meta, Str_Pair{key = "kind", value = "reaction"})
 			append(&meta, Str_Pair{key = "emoji", value = reaction})

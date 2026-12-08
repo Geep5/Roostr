@@ -104,17 +104,22 @@ export function spaceIcon(space) {
   return { kind: "letter", text: letter.toUpperCase() };
 }
 
-/** What "About this page" adds: the tab's title and address - never its content. "" for pages that aren't websites. */
+/** What "About this page" sends with a message, beside its words: the tab's title and address - never its content. "" for pages that aren't websites. */
 export function aboutPage(tab) {
   if (!tab?.url || !/^https?:\/\//i.test(tab.url)) return "";
   const title = (tab.title || "").replace(/\s+/g, " ").trim();
-  return `(About this page: ${title ? `${title} - ` : ""}${tab.url})`;
+  return `About this page: ${title ? `${title} - ` : ""}${tab.url}`;
 }
 
-/** The message as posted: the about line first, when there is one. */
-export function composeMessage(draft, about) {
-  const text = draft.trim();
-  return about && text ? `${about}\n${text}` : text;
+/**
+ * A person's message as the chat shows it: their words. Messages the side panel posted before
+ * 1.3.3 carried their tag and page in the text ("@Agent (About this page: …)\nwords"): both
+ * are left out here.
+ */
+export function displayText(text, agentName) {
+  let out = text;
+  if (agentName && out.startsWith(`@${agentName}`) && /^\s/.test(out.slice(agentName.length + 1) || " ")) out = out.slice(agentName.length + 1).trimStart();
+  return out.replace(/^\(About this page: [^\n]*\)\n?/, "").trimStart();
 }
 
 /** Live progress per run, folded from the harness's live events; null removes the run (done or error). */

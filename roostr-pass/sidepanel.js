@@ -5,7 +5,7 @@
 // progress and their screenshots show as they come. Everything goes through
 // background.js over Roostr Ext's link (harness/src/pass-chat.ts).
 
-import { aboutPage, blocks, composeMessage, foldLive, insertMention, liveLine, matchAgents, mentionQuery, spaceIcon } from "./chat.js";
+import { aboutPage, blocks, displayText, foldLive, insertMention, liveLine, matchAgents, mentionQuery, spaceIcon } from "./chat.js";
 
 const $ = (id) => document.getElementById(id);
 const log = $("log");
@@ -105,10 +105,24 @@ function image(fileId) {
   return img;
 }
 
+/** You, as your Roostr profile shows you (the `me` request); "You" until it answers. */
+let me = { name: "You", picture: "" };
+
+/** Who wrote a message: your avatar and name, or the agent's emoji and name. */
+function who(m) {
+  if (m.agent) {
+    const icon = agents.find((a) => a.id === m.agent)?.icon || "🤖";
+    return el("div", { className: "who" }, el("span", { className: "avatar emoji", textContent: icon }), el("span", { textContent: m.name }));
+  }
+  const avatar = me.picture ? el("img", { className: "avatar", src: me.picture, alt: "" }) : el("span", { className: "avatar letter", textContent: (me.name[0] ?? "?").toUpperCase() });
+  return el("div", { className: "who" }, avatar, el("span", { textContent: me.name }));
+}
+
 function bubble(m, extra = "") {
   const mine = !m.agent;
-  const icon = agents.find((a) => a.id === m.agent)?.icon ?? "";
-  return el("div", { className: `msg${mine ? " mine" : ""}${extra}` }, mine ? null : el("div", { className: "who", textContent: `${icon ? `${icon} ` : ""}${m.name}` }), ...drawText(m.text), ...m.files.map(image));
+  // Your words only: an older message's tag and page line are left out (displayText).
+  const text = mine ? displayText(m.text, chatAgent?.name ?? "") : m.text;
+  return el("div", { className: `row${mine ? " mine" : ""}${extra}` }, who(m), el("div", { className: `msg${mine ? " mine" : ""}` }, ...drawText(text), ...m.files.map(image)));
 }
 
 function render() {
@@ -131,7 +145,7 @@ function onEvent(msg) {
   if (!chatAgent || msg.object !== chatAgent.id) return;
   if (msg.kind === "messages") {
     messages = msg.messages;
-    if (sending && messages.some((m) => !m.agent && m.text.endsWith(sending))) sending = null;
+    if (sending && messages.some((m) => !m.agent && displayText(m.text, chatAgent.name) === sending)) sending = null;
   } else if (msg.kind === "live") runs = foldLive(runs, msg.live);
   render();
 }
@@ -161,6 +175,10 @@ async function open(id) {
 async function start() {
   try {
     spaces = await request("spaces");
+    void request("me").then((p) => {
+      me = p;
+      render();
+    }, () => {});
     const { chatSpace } = await chrome.storage.local.get("chatSpace");
     const pick = spaces.some((s) => s.id === chatSpace) ? chatSpace : spaces[0]?.id;
     if (!pick) return problem("You have no spaces yet.");
@@ -175,14 +193,14 @@ async function submit() {
   const raw = draft.value.trim();
   if (!raw || !chatAgent || sending) return;
   const tab = about.checked ? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0] : null;
-  const text = composeMessage(raw, aboutPage(tab));
   sending = raw;
   draft.value = "";
   closeMenu();
   updateSend();
   render();
   try {
-    await request("post", { space, text });
+    // The page goes beside your words (context), for the agent only.
+    await request("post", { space, text: raw, context: aboutPage(tab) });
   } catch (err) {
     sending = null;
     draft.value = raw;
