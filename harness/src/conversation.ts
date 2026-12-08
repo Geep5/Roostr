@@ -30,6 +30,7 @@ import {
 	type ClassifiedItem,
 	type ThinkingContent,
 	type ToolDef,
+	type ToolResultPart,
 	type Turn,
 } from "./types";
 
@@ -214,8 +215,9 @@ export function pruneToolOutputs(items: ClassifiedItem[], ratio: number): Classi
 
 /**
  * Group contiguous same-role items into turns (agent-conversation.ts:269+).
- * `attachments`: a user message's files as model content (attachments.ts),
- * by block id, placed right after that message's text.
+ * `attachments`: by block id, a user message's files as model content,
+ * placed right after that message's text, and a tool result's images
+ * (attachments.ts), inside that result.
  */
 export function groupIntoTurns(items: ClassifiedItem[], attachments: ReadonlyMap<string, AnthropicContent[]> = new Map()): Turn[] {
 	const roleOf = (item: ClassifiedItem): "user" | "assistant" | null => {
@@ -241,8 +243,11 @@ export function groupIntoTurns(items: ClassifiedItem[], attachments: ReadonlyMap
 				return item.block;
 			case "tool_use":
 				return { type: "tool_use", id: item.toolUseId, name: item.name, input: item.input };
-			case "tool_result":
-				return { type: "tool_result", tool_use_id: item.toolUseId, content: item.content, is_error: item.isError || undefined };
+			case "tool_result": {
+				// A tool's images (a screenshot it took) ride inside its result, while its result is still there.
+				const images = item.pruned ? [] : (attachments.get(item.blockId) ?? []).filter((c): c is ToolResultPart => c.type === "image" || c.type === "text");
+				return { type: "tool_result", tool_use_id: item.toolUseId, content: images.length ? [{ type: "text", text: item.content }, ...images] : item.content, is_error: item.isError || undefined };
+			}
 			case "compaction":
 				return null;
 		}

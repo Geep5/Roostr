@@ -6,7 +6,7 @@
  * (agent-llm.ts:673-676).
  */
 
-import type { LLMProgress, LLMResult, ThinkingContent, ToolDef, Turn } from "./types";
+import { toolResultText, type LLMProgress, type LLMResult, type ThinkingContent, type ToolDef, type Turn } from "./types";
 import { resolveAnthropicAuth, resolveKimiKey } from "./auth";
 
 export interface LLMRequest {
@@ -346,7 +346,7 @@ async function callKimi(req: LLMRequest): Promise<LLMResult> {
 					tool_calls: [{ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input) } }],
 				});
 			} else if (c.type === "tool_result") {
-				messages.push({ role: "tool", tool_call_id: c.tool_use_id, content: c.content });
+				messages.push({ role: "tool", tool_call_id: c.tool_use_id, content: toolResultText(c.content) });
 			}
 		}
 	}
@@ -398,7 +398,7 @@ function callMock(req: LLMRequest): LLMResult {
 		typeof turn?.content === "string"
 			? turn.content
 			: (turn?.content ?? [])
-					.map((c) => (c.type === "text" ? c.text : c.type === "tool_result" ? `RESULT:${c.content.slice(0, 120)}` : ""))
+					.map((c) => (c.type === "text" ? c.text : c.type === "tool_result" ? `RESULT:${toolResultText(c.content).slice(0, 120)}` : ""))
 					.join(" ");
 	const lastText = textOf(req.turns[req.turns.length - 1]);
 	const ALONGSIDE = "answer alongside a tool:";

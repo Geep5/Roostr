@@ -22,7 +22,10 @@ import { HOST } from "./pass.js";
 export const GROUP_TITLE = "🐓 Roostr";
 /** An agent idle this long no longer controls: its debugger is detached. */
 export const IDLE_MS = 5 * 60_000;
-const MAX_ELEMENTS = 150;
+const MAX_ELEMENTS = 200;
+/** Elements with a click listener the debugger marks clickable per snapshot, at most. */
+const MAX_LISTENED = 400;
+const CLICK_EVENTS = new Set(["click", "mousedown", "mouseup", "pointerdown", "pointerup"]);
 const MAX_TEXT = 60_000;
 const PING_MS = 20_000;
 
@@ -113,6 +116,8 @@ export async function idleCheck(now = Date.now()) {
 // ── Tabs ────────────────────────────────────────────────────────
 
 async function addToGroup(tab) {
+  // A popup window has no tab strip: its tab is the agent's all the same.
+  if ((await chrome.windows.get(tab.windowId).catch(() => null))?.type !== "normal") return;
   let { groupId } = await chrome.storage.session.get("groupId");
   if (groupId !== undefined) {
     const group = await chrome.tabGroups.get(groupId).catch(() => null);
@@ -121,6 +126,25 @@ async function addToGroup(tab) {
   groupId = await chrome.tabs.group(groupId === undefined ? { tabIds: [tab.id], createProperties: { windowId: tab.windowId } } : { tabIds: [tab.id], groupId });
   await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: "yellow" });
   await chrome.storage.session.set({ groupId });
+}
+
+/** Whether a new tab is an agent's: one of its tabs opened it (a link to a new tab, an OAuth popup). */
+export function adoptable(tab, agentTabIds) {
+  return tab.openerTabId !== undefined && agentTabIds.includes(tab.openerTabId) && !agentTabIds.includes(tab.id);
+}
+
+/** A tab just made (background.js: a new tab, or a page's new window), `openerTabId` naming the tab it came from: an agent tab's child joins the agent's tabs and group. */
+export async function adoptTab(tab) {
+  const ids = await agentTabs();
+  if (!adoptable(tab, ids)) return;
+  await setAgentTabs([...ids, tab.id]);
+  const full = await chrome.tabs.get(tab.id).catch(() => null);
+  if (full) await addToGroup(full).catch(() => {});
+}
+
+/** The tabs an action opened: agent tabs now that weren't before it, newest last. */
+export function openedSince(before, now) {
+  return now.filter((id) => !before.includes(id));
 }
 
 async function requireTab(tab) {
@@ -159,14 +183,129 @@ async function inPage(tabId, name, ...args) {
   }
 }
 
+/**
+ * Mark what has a click listener (when the debugger is on the tab already - attaching it just
+ * to read would put Chrome's bar up for nothing): page.js lists them as clickable. A div the
+ * page made clickable in script, with no pointer cursor, is found only this way.
+ */
+async function markListeners(tabId) {
+  if (!attached.has(tabId)) return;
+  try {
+    const { result: doc } = await cdp(tabId, "Runtime.evaluate", { expression: "document", objectGroup: "roostr" });
+    const { listeners } = await cdp(tabId, "DOMDebugger.getEventListeners", { objectId: doc.objectId, depth: -1, pierce: true });
+    const nodes = [...new Set(listeners.filter((l) => CLICK_EVENTS.has(l.type) && l.backendNodeId).map((l) => l.backendNodeId))].slice(0, MAX_LISTENED);
+    for (const backendNodeId of nodes) {
+      const { object } = await cdp(tabId, "DOM.resolveNode", { backendNodeId, objectGroup: "roostr" }).catch(() => ({ object: null }));
+      if (!object?.objectId) continue;
+      await cdp(tabId, "Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        functionDeclaration: "function () { if (this.nodeType === 1 && this !== document.body && this !== document.documentElement) this.setAttribute('data-roostr-click', ''); }",
+      }).catch(() => {});
+    }
+  } catch {
+    // A page that won't say: its pointer cursors and controls still list.
+  } finally {
+    await cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup: "roostr" }).catch(() => {});
+  }
+}
+
 async function snapshot(tabId) {
+  await markListeners(tabId);
   const page = await inPage(tabId, "snapshot", MAX_ELEMENTS, MAX_TEXT);
   return { tab: tabId, ...page };
 }
 
-async function key(tabId, name, code, keyCode, text) {
-  await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyDown", key: name, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, ...(text ? { text } : {}) });
-  await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+const NAMED_KEYS = {
+  enter: ["Enter", "Enter", 13, "\r"],
+  return: ["Enter", "Enter", 13, "\r"],
+  escape: ["Escape", "Escape", 27],
+  esc: ["Escape", "Escape", 27],
+  tab: ["Tab", "Tab", 9],
+  backspace: ["Backspace", "Backspace", 8],
+  delete: ["Delete", "Delete", 46],
+  arrowup: ["ArrowUp", "ArrowUp", 38],
+  arrowdown: ["ArrowDown", "ArrowDown", 40],
+  arrowleft: ["ArrowLeft", "ArrowLeft", 37],
+  arrowright: ["ArrowRight", "ArrowRight", 39],
+  up: ["ArrowUp", "ArrowUp", 38],
+  down: ["ArrowDown", "ArrowDown", 40],
+  left: ["ArrowLeft", "ArrowLeft", 37],
+  right: ["ArrowRight", "ArrowRight", 39],
+  home: ["Home", "Home", 36],
+  end: ["End", "End", 35],
+  pageup: ["PageUp", "PageUp", 33],
+  pagedown: ["PageDown", "PageDown", 34],
+  space: [" ", "Space", 32, " "],
+};
+const MODIFIERS = { alt: 1, option: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, shift: 8 };
+/** Editing shortcuts Chrome runs only as commands when the key comes from the debugger. */
+const SHORTCUTS = { a: "selectAll", c: "copy", v: "paste", x: "cut", z: "undo" };
+
+/** A key or combination ("Enter", "Shift+Tab", "Meta+A") as Chrome's debugger presses it. */
+export function parseKey(combo) {
+  const parts = String(combo ?? "").split("+").map((p) => p.trim());
+  const name = parts.pop() ?? "";
+  let modifiers = 0;
+  for (const part of parts) {
+    const bit = MODIFIERS[part.toLowerCase()];
+    if (!bit) throw new ControlError(`"${part}" isn't a modifier - use Shift, Ctrl, Alt or Meta.`);
+    modifiers |= bit;
+  }
+  const named = NAMED_KEYS[name.toLowerCase()];
+  const chord = (modifiers & 7) !== 0;
+  if (named) {
+    const [key, code, keyCode, text] = named;
+    return { key, code, keyCode, modifiers, ...(text && !chord ? { text } : {}), commands: [] };
+  }
+  if ([...name].length !== 1) throw new ControlError(`"${name}" isn't a key - use one character or Enter, Escape, Tab, Backspace, Delete, arrows, Home, End, PageUp, PageDown, Space.`);
+  const upper = name.toUpperCase();
+  const key = modifiers & 8 ? upper : name;
+  const code = /[a-z]/i.test(name) ? `Key${upper}` : /\d/.test(name) ? `Digit${name}` : "";
+  const command = chord && (modifiers & 6) ? SHORTCUTS[name.toLowerCase()] : undefined;
+  return { key, code, keyCode: upper.charCodeAt(0), modifiers, ...(chord ? {} : { text: key }), commands: command ? [command] : [] };
+}
+
+async function press(tabId, k) {
+  const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers: k.modifiers };
+  await cdp(tabId, "Input.dispatchKeyEvent", { ...base, type: k.text ? "keyDown" : "rawKeyDown", ...(k.text ? { text: k.text } : {}), ...(k.commands.length ? { commands: k.commands } : {}) });
+  await cdp(tabId, "Input.dispatchKeyEvent", { ...base, type: "keyUp" });
+}
+
+/** Where an action aims: element `ref`, the visible thing reading `text`, or viewport `x`, `y`. */
+async function aim(tab, { ref, text, x, y }) {
+  if (ref !== undefined) return inPage(tab, "point", ref);
+  if (text) return inPage(tab, "findText", text);
+  if (Number.isFinite(x) && Number.isFinite(y)) return { x, y, ...(await inPage(tab, "at", x, y)) };
+  throw new ControlError("Say where: ref (from the latest page), text (what it reads), or x and y (from a screenshot).");
+}
+
+async function mouse(tab, x, y, click) {
+  await cdp(tab, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  if (!click) return;
+  await cdp(tab, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+  await cdp(tab, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+}
+
+/** The page after an action in `tab`: the tab it opened (a popup, a new tab) when it opened one, else `tab`'s. */
+async function after(tab, before) {
+  await settle(tab);
+  const opened = openedSince(before, await agentTabs()).at(-1);
+  if (opened === undefined || !(await chrome.tabs.get(opened).catch(() => null))) return snapshot(tab);
+  await settle(opened);
+  return { ...(await snapshot(opened)), opened: { from: tab } };
+}
+
+/** A PNG in the viewport's CSS pixels (Retina screens draw two per pixel): its x and y are what click takes. */
+async function cssPixels(tab, png) {
+  const { width, height } = await inPage(tab, "viewport");
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: "image/png" }));
+  if (bitmap.width === width) return png;
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
 }
 
 // ── Commands ────────────────────────────────────────────────────
@@ -194,22 +333,46 @@ const OPS = {
     await requireTab(tab);
     return snapshot(tab);
   },
-  async click({ tab, ref }) {
+  async click({ tab, ...where }) {
     await requireTab(tab);
-    const { x, y } = await inPage(tab, "point", ref);
-    await cdp(tab, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-    await cdp(tab, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-    await cdp(tab, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
-    await settle(tab);
+    const before = await agentTabs();
+    const { x, y } = await aim(tab, where);
+    await mouse(tab, x, y, true);
+    return after(tab, before);
+  },
+  async hover({ tab, ...where }) {
+    await requireTab(tab);
+    const { x, y } = await aim(tab, where);
+    await mouse(tab, x, y, false);
+    await new Promise((r) => setTimeout(r, 400));
     return snapshot(tab);
   },
   async type({ tab, ref, text, submit }) {
     await requireTab(tab);
+    const before = await agentTabs();
     await inPage(tab, "focus", ref);
     if (text) await cdp(tab, "Input.insertText", { text });
-    else await key(tab, "Backspace", "Backspace", 8);
-    if (submit) await key(tab, "Enter", "Enter", 13, "\r");
-    await settle(tab);
+    else await press(tab, parseKey("Backspace"));
+    if (submit) await press(tab, parseKey("Enter"));
+    return after(tab, before);
+  },
+  async key({ tab, key }) {
+    await requireTab(tab);
+    const before = await agentTabs();
+    await press(tab, parseKey(key));
+    return after(tab, before);
+  },
+  async wait({ tab, text, ms }) {
+    await requireTab(tab);
+    if (!text) {
+      await new Promise((r) => setTimeout(r, Math.min(Math.max(Number(ms) || 1000, 0), 15_000)));
+      return snapshot(tab);
+    }
+    const until = Date.now() + 15_000;
+    while (!(await inPage(tab, "hasText", text))) {
+      if (Date.now() > until) throw new ControlError(`"${text}" didn't show within 15 seconds.`);
+      await new Promise((r) => setTimeout(r, 400));
+    }
     return snapshot(tab);
   },
   async select({ tab, ref, value }) {
@@ -238,7 +401,8 @@ const OPS = {
       cdp(tab, "Page.captureScreenshot", { format: "png" }),
       new Promise((_, reject) => setTimeout(() => reject(new ControlError("Chrome took too long to draw the tab (its window may be hidden).")), 15_000)),
     ]);
-    return { png: shot.data, title: found.title ?? "", url: found.url ?? "" };
+    const viewport = await inPage(tab, "viewport");
+    return { png: await cssPixels(tab, shot.data), ...viewport, title: found.title ?? "", url: found.url ?? "" };
   },
   async close({ tab }) {
     await requireTab(tab);

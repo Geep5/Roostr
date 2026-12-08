@@ -7,13 +7,15 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserAct, browserStatus, formatSnapshot, linkClosed, linkMessage, linkOpened, mintTicket, setBrowserEnv, takeTicket, type BrowserLink, type PageSnapshot } from "./pass-browser";
+import { toolImage } from "./attachments";
+import { browserAct, browserStatus, formatSnapshot, linkClosed, linkMessage, linkOpened, mintTicket, setBrowserEnv, takeTicket, target, type BrowserLink, type PageSnapshot } from "./pass-browser";
 import { dispatchTool, missingToolsNote, toolDefs, type Toolset } from "./tools";
 
 const EXT = "chrome-extension://mppacfnffdogfbiahihmkicpjallohhp";
 const turn = { agentId: "agent-1", surface: "obj-1", space: "space-1" };
 const posts: Array<{ surface: string; agentId: string; text: string; files: string[] }> = [];
 const stored: Array<{ name: string; bytes: number; space: string }> = [];
+const FILE = "3f2b6c1e-8a1d-4c55-9b0e-2d7f9a6e4c11";
 
 let root = "";
 let previousRoot: string | undefined;
@@ -29,7 +31,7 @@ beforeEach(async () => {
 		agentName: async () => "Books Agent",
 		storeImage: async (png, name, space) => {
 			stored.push({ name, bytes: png.byteLength, space });
-			return "file-1";
+			return FILE;
 		},
 		post: async (surface, agentId, text, files) => {
 			posts.push({ surface, agentId, text, files });
@@ -129,8 +131,43 @@ test("click, type and select run as asked - no approval step - with the agent's 
 		["type", { tab: 7, ref: 2, text: "Acme Ltd", submit: true }],
 		["select", { tab: 7, ref: 5, value: "Net 30" }],
 	]);
-	await expect(browserAct(turn, { action: "click", tab: 7 })).rejects.toThrow("ref must be a number");
+	await expect(browserAct(turn, { action: "click", tab: 7 })).rejects.toThrow("say where: ref");
 	await expect(browserAct(turn, { action: "fly" })).rejects.toThrow("action must be one of");
+});
+
+test("click and hover aim by ref, else by visible text, else by screenshot coordinates", async () => {
+	const chrome = fakeChrome(() => page());
+	await browserAct(turn, { action: "click", tab: 7, text: " X (Twitter) " });
+	await browserAct(turn, { action: "click", tab: 7, x: 412, y: "300" });
+	await browserAct(turn, { action: "hover", tab: 7, ref: 3, text: "ignored when there is a ref" });
+	expect(chrome.sent.map((m) => [m.op, m.args])).toEqual([
+		["click", { tab: 7, text: "X (Twitter)" }],
+		["click", { tab: 7, x: 412, y: 300 }],
+		["hover", { tab: 7, ref: 3 }],
+	]);
+	expect(target({ ref: "4", x: 3, y: 3 })).toEqual({ ref: 4 });
+	expect(() => target({ x: 10 })).toThrow("say where");
+	expect(() => target({ x: -1, y: 4 })).toThrow("say where");
+});
+
+test("key and wait reach the extension as asked", async () => {
+	const chrome = fakeChrome(() => page());
+	await browserAct(turn, { action: "key", tab: 7, key: "Meta+A" });
+	await browserAct(turn, { action: "wait", tab: 7, text: "Signed in" });
+	await browserAct(turn, { action: "wait", tab: 7, ms: 2500 });
+	expect(chrome.sent.map((m) => [m.op, m.args])).toEqual([
+		["key", { tab: 7, key: "Meta+A" }],
+		["wait", { tab: 7, text: "Signed in" }],
+		["wait", { tab: 7, ms: 2500 }],
+	]);
+	await expect(browserAct(turn, { action: "key", tab: 7 })).rejects.toThrow("key is required");
+});
+
+test("a tab an action opened (a sign-in popup) comes back as the page, saying so", async () => {
+	fakeChrome(() => page({ tab: 9, title: "Sign in to X", url: "https://x.com/i/oauth2/authorize", opened: { from: 7 } }));
+	const out = await browserAct(turn, { action: "click", tab: 7, text: "X (Twitter)" });
+	expect(out.split("\n")[0]).toBe("That opened a new tab 9 (from tab 7) - this is it; act in tab 9 now, and in tab 7 once it closes or you're done there.");
+	expect(out).toContain('Tab 9 · "Sign in to X" · https://x.com/i/oauth2/authorize');
 });
 
 test("Stop in Roostr Pass: the agent is told to stop and tell the person", async () => {
@@ -146,12 +183,15 @@ test("Chrome going away mid-command is the same plain error", async () => {
 	await expect(browserAct(turn, { action: "tabs" })).rejects.toThrow("Chrome isn't open on Studio Mac");
 });
 
-test("a screenshot is kept as a File in the agent's space and posted in the turn's chat", async () => {
-	fakeChrome((op) => (op === "capture" ? { png: Buffer.from("png-bytes").toString("base64"), title: "Invoices", url: "https://qbo.intuit.com/app/invoices" } : null));
+test("a screenshot is kept as a File the agent sees, posted in the chat only when asked", async () => {
+	fakeChrome((op) => (op === "capture" ? { png: Buffer.from("png-bytes").toString("base64"), width: 1280, height: 720, title: "Invoices", url: "https://qbo.intuit.com/app/invoices" } : null));
 	const out = await browserAct(turn, { action: "screenshot", tab: 7 });
 	expect(stored).toEqual([{ name: expect.stringContaining("qbo.intuit.com"), bytes: 9, space: "space-1" }]);
-	expect(posts).toEqual([{ surface: "obj-1", agentId: "agent-1", text: "📸 qbo.intuit.com - Invoices", files: ["file-1"] }]);
-	expect(out).toContain("File file-1");
+	expect(posts).toEqual([]);
+	expect(out).toContain(`1280×720`);
+	expect(out).toContain(toolImage(FILE));
+	await browserAct(turn, { action: "screenshot", tab: 7, show: true });
+	expect(posts).toEqual([{ surface: "obj-1", agentId: "agent-1", text: "📸 qbo.intuit.com - Invoices", files: [FILE] }]);
 });
 
 test("long page text is trimmed with a note", () => {

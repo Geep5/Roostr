@@ -1,11 +1,14 @@
 /**
- * Roostr Pass's browser control (roostr-pass/control.js, page.js): the
- * pieces that need no Chrome - reconnect backoff, the popup's control line,
- * Stop refusing every command, and page.js's reading of elements (roles,
- * labels, secret fields, page text).
+ * Roostr Pass's browser control (roostr-pass/control.js, page.js, chat.js):
+ * reconnect backoff, the popup's control line, Stop refusing every command,
+ * keys, new-tab adoption, page.js's reading of elements (roles, labels,
+ * secret fields, page text, what counts as clickable, text matching) -
+ * and, in a real headless Chrome when this computer has one, what page.js
+ * lists and clicks on a page of divs with click handlers.
  */
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
+import { chromeBinary, credentialPageAction } from "./browser";
 
 const dir = join(import.meta.dir, "..", "..", "roostr-pass");
 // Plain JavaScript loaded by Chrome, outside the harness's TypeScript.
@@ -132,3 +135,77 @@ test("live progress shows each working agent's step until its run is done", () =
 	runs = chat.foldLive(runs, { run: "r1", agent: "a", kind: "done", text: "" });
 	expect(runs.size).toBe(0);
 });
+
+// ── Doing as much as possible (1.3) ──
+
+test("keys and combinations press as Chrome's debugger wants them", () => {
+	expect(control.parseKey("Enter")).toEqual({ key: "Enter", code: "Enter", keyCode: 13, modifiers: 0, text: "\r", commands: [] });
+	expect(control.parseKey("escape")).toMatchObject({ key: "Escape", keyCode: 27, modifiers: 0 });
+	expect(control.parseKey("Shift+Tab")).toEqual({ key: "Tab", code: "Tab", keyCode: 9, modifiers: 8, commands: [] });
+	expect(control.parseKey("Meta+A")).toEqual({ key: "A", code: "KeyA", keyCode: 65, modifiers: 4, commands: ["selectAll"] });
+	expect(control.parseKey("ctrl+c")).toEqual({ key: "c", code: "KeyC", keyCode: 67, modifiers: 2, commands: ["copy"] });
+	expect(control.parseKey("x")).toEqual({ key: "x", code: "KeyX", keyCode: 88, modifiers: 0, text: "x", commands: [] });
+	expect(control.parseKey("Shift+7")).toMatchObject({ code: "Digit7", modifiers: 8, text: "7" });
+	expect(() => control.parseKey("Hyper+A")).toThrow("isn't a modifier");
+	expect(() => control.parseKey("F13")).toThrow("isn't a key");
+});
+
+test("a tab or popup an agent's tab opens is adopted; the person's own new tabs aren't", () => {
+	expect(control.adoptable({ id: 9, openerTabId: 7 }, [7])).toBe(true);
+	expect(control.adoptable({ id: 9, openerTabId: 3 }, [7])).toBe(false);
+	expect(control.adoptable({ id: 9 }, [7])).toBe(false);
+	expect(control.adoptable({ id: 9, openerTabId: 7 }, [7, 9])).toBe(false);
+	expect(control.openedSince([7], [7, 9, 11])).toEqual([9, 11]);
+	expect(control.openedSince([7, 9], [7])).toEqual([]);
+});
+
+test("what counts as clickable: marked or a pointer cursor, but only the outermost of a pointer chain, never inside a control", () => {
+	const base = { marked: false, pointer: true, insideControl: false, parentPointer: false, sameTextAsParent: false, hasLabel: true };
+	expect(page.clickable(base)).toBe(true);
+	expect(page.clickable({ ...base, pointer: false })).toBe(false);
+	expect(page.clickable({ ...base, pointer: false, marked: true })).toBe(true);
+	// Inherited pointer: the parent reading the same stands for it, and an unlabelled child is its icon.
+	expect(page.clickable({ ...base, parentPointer: true, sameTextAsParent: true })).toBe(false);
+	expect(page.clickable({ ...base, parentPointer: true, hasLabel: false })).toBe(false);
+	expect(page.clickable({ ...base, parentPointer: true })).toBe(true);
+	expect(page.clickable({ ...base, marked: true, insideControl: true })).toBe(false);
+});
+
+test("text finds exact words first, then any case, then words containing it", () => {
+	const labels = ["Continue with Google", "X (Twitter)", "x (twitter) help", "Twitch", ""];
+	expect(page.textMatches(labels, "X (Twitter)")).toEqual([1]);
+	expect(page.textMatches(labels, "x (twitter)")).toEqual([1]);
+	expect(page.textMatches(labels, "twit")).toEqual([1, 2, 3]);
+	expect(page.textMatches(labels, "  ")).toEqual([]);
+});
+
+// A sign-in popup made of divs, as matcherino.com's is: pointer cursors, no roles, one hidden.
+const FIXTURE = `<!doctype html><title>Log in</title><style>.p{cursor:pointer;padding:8px}</style>
+<div id=modal><div class="p" id=g><img alt=""><span>Google</span></div>
+<div class="p" id=x><span>X (Twitter)</span></div>
+<div class="p" id=d><span class=icon></span><span>Discord</span></div>
+<div tabindex=0 id=t>Twitch</div><div class="p" style="display:none">Hidden</div>
+<button id=b><span class="p">Close</span></button><div id=out></div></div>
+<script>for (const el of document.querySelectorAll(".p,#t")) el.addEventListener("click", () => (document.getElementById("out").textContent = "clicked " + el.id));</script>`;
+
+test.skipIf(!chromeBinary())("in Chrome: divs with pointer cursors are listed once each, by their words, and text finds the one to click", async () => {
+	const site = Bun.serve({ port: 0, fetch: () => new Response(FIXTURE, { headers: { "Content-Type": "text/html" } }) });
+	try {
+		const script = `${pageSource}
+const p = globalThis.__roostrPage;
+const listed = p.snapshot(200, 1000).elements.map((e) => e.role + " " + e.label);
+const x = p.findText("x (twitter)");
+const hit = document.elementFromPoint(x.x, x.y).closest(".p");
+hit.click();
+return JSON.stringify({ listed, x, hit: hit.id, out: document.getElementById("out").textContent, at: p.at(x.x, x.y), none: p.findText("Nothing like this") });`;
+		const result = await credentialPageAction([], `http://127.0.0.1:${site.port}/`, script);
+		const got = JSON.parse(result.actionResult);
+		expect(got.listed).toEqual(["clickable Google", "clickable X (Twitter)", "clickable Discord", "clickable Twitch", "button Close"]);
+		expect(got.hit).toBe("x");
+		expect(got.out).toBe("clicked x");
+		expect(got.at).toEqual({ label: "X (Twitter)", role: "clickable" });
+		expect(got.none.error).toContain('Nothing visible reads "Nothing like this"');
+	} finally {
+		site.stop();
+	}
+}, 60_000);

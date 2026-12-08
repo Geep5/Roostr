@@ -70,8 +70,16 @@ export type AnthropicContent =
 	| { type: "text"; text: string }
 	| { type: "image"; source: { type: "base64"; media_type: string; data: string } }
 	| { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-	| { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean }
+	| { type: "tool_result"; tool_use_id: string; content: string | ToolResultPart[]; is_error?: boolean }
 	| ThinkingContent;
+
+/** A tool result with images (a screenshot it took): its text, then the images (attachments.ts toolResultImages). */
+export type ToolResultPart = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+
+/** A tool result's words, whether it carries images or not. */
+export function toolResultText(content: string | ToolResultPart[]): string {
+	return typeof content === "string" ? content : content.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+}
 
 export interface Turn {
 	role: "user" | "assistant";

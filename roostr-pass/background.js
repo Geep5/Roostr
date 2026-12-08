@@ -6,7 +6,7 @@
 // Chrome through (control.js) open.
 
 import { runPass, siteOf, waitingOnYou } from "./pass.js";
-import { controlState, debuggerDetached, ensureLink, idleCheck, linkRequest, onLinkEvent, resumeControl, stopControl } from "./control.js";
+import { adoptTab, controlState, debuggerDetached, ensureLink, idleCheck, linkRequest, onLinkEvent, resumeControl, stopControl } from "./control.js";
 
 const ALARM = "roostr-pass";
 const CHIME_EVERY_MS = 10 * 60_000;
@@ -88,6 +88,9 @@ chrome.cookies.onChanged.addListener(async ({ cookie, removed }) => {
 });
 
 chrome.debugger.onDetach.addListener((source, reason) => void debuggerDetached(source, reason));
+// A tab or popup an agent's tab opens (a link to a new tab, an OAuth sign-in) is the agent's too.
+chrome.tabs.onCreated.addListener((tab) => void adoptTab(tab));
+chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => void adoptTab({ id: tabId, openerTabId: sourceTabId }));
 
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   const handlers = { pass, control: controlState, stop: stopControl, resume: resumeControl };
