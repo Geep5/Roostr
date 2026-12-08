@@ -146,7 +146,7 @@ export function startAuthServer(served: Set<string>): void {
 		maxRequestBodySize: 1024 * 1024 * 1024,
 		// A download may wait on a peer-to-peer fetch; Bun's 10 s default would drop it mid-transfer.
 		idleTimeout: 255,
-		// Roostr Pass's link for the `browser` tool (pass-browser.ts): its socket carries a one-use
+		// Roostr Ext's link for the `browser` tool (pass-browser.ts): its socket carries a one-use
 		// ticket from /pass/browser/ticket, which only its native host (the service token) gets.
 		websocket: {
 			open(ws) {
@@ -210,14 +210,14 @@ export function startAuthServer(served: Set<string>): void {
 						return json({ error: error instanceof Error ? error.message : "Capability approval failed." }, 400);
 					}
 				}
-				// Roostr Pass (pass.ts), through `glon-odin` in its Chrome native-host mode: the
+				// Roostr Ext (pass.ts), through `glon-odin` in its Chrome native-host mode: the
 				// service token only - the extension never holds a UI session.
 				if (url.pathname === "/pass/watch" && req.method === "GET") {
-					if (authorization.role !== "service") return json({ error: "Roostr Pass only." }, 403);
+					if (authorization.role !== "service") return json({ error: "Roostr Ext only." }, 403);
 					return json({ logins: await passWatch() });
 				}
 				if (url.pathname === "/pass/cookies" && req.method === "POST") {
-					if (authorization.role !== "service") return json({ error: "Roostr Pass only." }, 403);
+					if (authorization.role !== "service") return json({ error: "Roostr Ext only." }, 403);
 					const body = (await req.json().catch(() => null)) as { id?: unknown; cookies?: unknown } | null;
 					if (typeof body?.id !== "string" || !body.id || !Array.isArray(body.cookies)) return json({ error: "id and cookies are required." }, 400);
 					try {
@@ -229,13 +229,13 @@ export function startAuthServer(served: Set<string>): void {
 				}
 				// The browser link's ticket (pass-browser.ts), for the extension's origin the native host names.
 				if (url.pathname === "/pass/browser/ticket" && req.method === "POST") {
-					if (authorization.role !== "service") return json({ error: "Roostr Pass only." }, 403);
+					if (authorization.role !== "service") return json({ error: "Roostr Ext only." }, 403);
 					const body = (await req.json().catch(() => null)) as { origin?: unknown } | null;
 					const ticket = typeof body?.origin === "string" ? mintTicket(body.origin) : null;
 					if (!ticket) return json({ error: "origin must be the extension's (chrome-extension://<id>/)." }, 400);
 					return json({ ticket, port: AUTH_PORT });
 				}
-				// Whether a Chrome with Roostr Pass is connected here.
+				// Whether a Chrome with Roostr Ext is connected here.
 				if (url.pathname === "/pass/browser" && req.method === "GET") return json(browserStatus());
 				// Connect (a Google sign-in; and Disconnect, which stops one) runs on whichever paired
 				// computer is asked: the sign-in opens here and the login is saved on the credential. Check

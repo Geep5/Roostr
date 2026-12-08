@@ -1,4 +1,4 @@
-// Roostr Pass inside a page an agent works in (control.js injects it into the
+// Roostr Ext inside a page an agent works in (control.js injects it into the
 // extension's isolated world - the page's own scripts never see it). It reads
 // what a person would see: the visible text and everything that can be
 // clicked, typed into or chosen, each numbered (`ref`) for the agent's next

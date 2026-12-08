@@ -67,7 +67,7 @@ type Handler = (input: Record<string, unknown>, ctx: ToolContext) => Promise<str
 const GATED_TOOLS: Readonly<Record<string, true>> = { shell_exec: true, web_fetch: true, browser: true };
 
 /** What each gated built-in does, as the prompt names a missing one. */
-const GATED_WHAT: Readonly<Record<string, string>> = { shell_exec: "run commands on this computer (clone repos, install, build)", web_fetch: "read web pages", browser: "use the person's own Chrome on this computer, signed in as them, through Roostr Pass" };
+const GATED_WHAT: Readonly<Record<string, string>> = { shell_exec: "run commands on this computer (clone repos, install, build)", web_fetch: "read web pages", browser: "use the person's own Chrome on this computer, signed in as them, through Roostr Ext" };
 
 /**
  * The prompt line for the gated built-ins the agent lacks, "" when it has

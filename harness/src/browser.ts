@@ -1,7 +1,7 @@
 /**
  * Minimal Chrome DevTools Protocol driver for credential-backed browser
  * work. A Credential's signed-in session travels as its cookies (the
- * credential's `cookie_*` properties, credentials.ts): Roostr Pass brings
+ * credential's `cookie_*` properties, credentials.ts): Roostr Ext brings
  * them from the person's own Chrome (pass.ts), and every action injects them into a fresh, throwaway headless Chrome - so any
  * computer can act with the login. Agents receive only page text, never the
  * cookies.

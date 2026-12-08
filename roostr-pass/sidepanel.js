@@ -3,7 +3,7 @@
 // shows on every device. Your message tags that agent (as the app's composer
 // does); @ brings in any other agent of the space. Replies, their live
 // progress and their screenshots show as they come. Everything goes through
-// background.js over Roostr Pass's link (harness/src/pass-chat.ts).
+// background.js over Roostr Ext's link (harness/src/pass-chat.ts).
 
 import { aboutPage, blocks, composeMessage, foldLive, insertMention, liveLine, matchAgents, mentionQuery, spaceIcon } from "./chat.js";
 
@@ -44,7 +44,7 @@ function connect() {
   });
   port.onDisconnect.addListener(() => {
     port = null;
-    for (const w of waiting.values()) w.reject(new Error("Roostr Pass restarted"));
+    for (const w of waiting.values()) w.reject(new Error("Roostr Ext restarted"));
     waiting.clear();
   });
 }
@@ -167,7 +167,7 @@ async function start() {
     showSpace(pick);
     await open(pick);
   } catch (err) {
-    problem(`${err.message ?? err} Roostr must be running on this computer, with Roostr Pass connected (its popup says so).`);
+    problem(`${err.message ?? err} Roostr must be running on this computer, with Roostr Ext connected (its popup says so).`);
   }
 }
 

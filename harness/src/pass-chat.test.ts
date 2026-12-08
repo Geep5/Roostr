@@ -1,5 +1,5 @@
 /**
- * Roostr Pass's side panel chat, harness side (pass-chat.ts over
+ * Roostr Ext's side panel chat, harness side (pass-chat.ts over
  * pass-browser.ts's link): requests are answered only over the open,
  * ticketed link; a message tags this computer's agent unless it @-mentions
  * one; the chat is that agent's own page; new messages and live progress

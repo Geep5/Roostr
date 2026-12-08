@@ -1,5 +1,5 @@
 /**
- * This computer's own agent in a space: the one Roostr Pass's side panel
+ * This computer's own agent in a space: the one Roostr Ext's side panel
  * talks to (pass-chat.ts). Named after the computer, served by it, with the
  * shell, the web and the person's Chrome (`browser`) in its Tools; found
  * again by its `computer_agent` field (this computer's machine_id), so each
@@ -52,6 +52,7 @@ async function findOrMake(space: string): Promise<ComputerAgent> {
 		model: lv([COMPUTER_AGENT_MODEL]),
 		[TOOLS_KEY]: linkList(TOOLS_KEY, [...new Set([...linkIds(made.fields, TOOLS_KEY), ...COMPUTER_AGENT_TOOLS.flatMap((name) => builtins.get(name) ?? [])])]),
 		[COMPUTER_AGENT_KEY]: sv(me),
+		iconEmoji: sv("🖥️"),
 	};
 	const name = await thisComputerName();
 	const { id } = await createObject(name, "agent", fields);

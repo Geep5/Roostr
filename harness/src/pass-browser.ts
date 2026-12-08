@@ -1,8 +1,8 @@
 /**
  * The person's own Chrome, driven by an agent: the `browser` tool
- * (tool-code/browser.ts) through Roostr Pass (roostr-pass/control.js).
+ * (tool-code/browser.ts) through Roostr Ext (roostr-pass/control.js).
  *
- * The link: Roostr Pass's service worker asks `glon-odin` (its native host,
+ * The link: Roostr Ext's service worker asks `glon-odin` (its native host,
  * src/pass_host.odin) for a one-use ticket - the host holds this computer's
  * service token, and Chrome lets only the extension its manifest names
  * start it - then opens a WebSocket to this harness with it
@@ -34,7 +34,7 @@ import { chatLinkClosed, chatRequest } from "./pass-chat";
 
 // ── The link ────────────────────────────────────────────────────
 
-/** One open WebSocket to Roostr Pass. */
+/** One open WebSocket to Roostr Ext. */
 export interface BrowserLink {
 	send(text: string): void;
 	close(): void;
@@ -56,7 +56,7 @@ export class BrowserError extends Error {
 	}
 }
 
-/** No Chrome with Roostr Pass is connected to this computer. */
+/** No Chrome with Roostr Ext is connected to this computer. */
 export class NoChrome extends Error {}
 
 const COMMAND_TIMEOUT_MS = 45_000;
@@ -65,7 +65,7 @@ let link: BrowserLink | null = null;
 let linkInfo: { since: number; version: string } | null = null;
 const waiting = new Map<string, Waiting>();
 
-/** Whether a Chrome with Roostr Pass is connected to this computer, since when, which version. */
+/** Whether a Chrome with Roostr Ext is connected to this computer, since when, which version. */
 export interface BrowserStatus {
 	connected: boolean;
 	since?: number;
@@ -303,7 +303,7 @@ export function target(input: Record<string, unknown>): { ref: number } | { text
 export async function browserAct(turn: BrowserTurn, input: Record<string, unknown>): Promise<string> {
 	const action = String(input.action ?? "") as BrowserAction;
 	if (!BROWSER_ACTIONS.includes(action)) throw new Error(`action must be one of ${BROWSER_ACTIONS.join(", ")}`);
-	const notConnected = async (): Promise<Error> => new Error(`Chrome isn't open on ${await env.computer()} (or Roostr Pass there isn't connected), so nothing was done. Tell the person plainly: Chrome with Roostr Pass must be running on ${await env.computer()}.`);
+	const notConnected = async (): Promise<Error> => new Error(`Chrome isn't open on ${await env.computer()} (or Roostr Ext there isn't connected), so nothing was done. Tell the person plainly: Chrome with Roostr Ext must be running on ${await env.computer()}.`);
 	if (!link) throw await notConnected();
 	const agent = { id: turn.agentId, name: await env.agentName(turn.agentId) };
 	const page = async (op: string, args: Record<string, unknown>, textLimit = ACTION_TEXT): Promise<string> => formatSnapshot((await command(op, args, agent)) as PageSnapshot, textLimit);
@@ -360,7 +360,7 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 		}
 	} catch (err) {
 		if (err instanceof NoChrome) throw await notConnected();
-		if (err instanceof BrowserError && err.code === "stopped") throw new Error(`The person pressed Stop in Roostr Pass on ${await env.computer()}: browser control is off until they press Resume there. Don't retry - tell them.`);
+		if (err instanceof BrowserError && err.code === "stopped") throw new Error(`The person pressed Stop in Roostr Ext on ${await env.computer()}: browser control is off until they press Resume there. Don't retry - tell them.`);
 		throw err;
 	}
 	return "";

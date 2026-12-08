@@ -1,6 +1,6 @@
 package glon
 
-// Roostr Pass's link to this computer (harness/src/pass.ts, roostr-pass/).
+// Roostr Ext's link to this computer (harness/src/pass.ts, roostr-pass/).
 //
 // Chrome starts `glon-odin` as the extension's native messaging host: the
 // manifest `glon-odin pass install <extension-id>` writes names this binary,
@@ -17,7 +17,7 @@ package glon
 // Each answer is the harness's JSON, or {"error": …}. The host authenticates
 // with this computer's service token (<GLON_DATA>/api-token), so only an
 // extension Chrome lets start it - the one the manifest allows - can reach
-// the Roostr Pass routes; it never opens the store.
+// the Roostr Ext routes; it never opens the store.
 
 import "core:encoding/json"
 import "core:fmt"
@@ -226,10 +226,10 @@ pass_extension_id_valid :: proc(id: string) -> bool {
 	return true
 }
 
-/* `glon-odin pass install <extension-id>`: register this binary as Roostr Pass's native host. */
+/* `glon-odin pass install <extension-id>`: register this binary as Roostr Ext's native host. */
 pass_cli :: proc(args: []string) {
 	if len(args) != 2 || args[0] != "install" || !pass_extension_id_valid(args[1]) {
-		fmt.eprintln("usage: glon-odin pass install <extension-id>   (the 32-letter id chrome://extensions shows for Roostr Pass)")
+		fmt.eprintln("usage: glon-odin pass install <extension-id>   (the 32-letter id chrome://extensions shows for Roostr Ext)")
 		os.exit(1)
 	}
 	exe, aerr := filepath.abs(os.args[0], context.temp_allocator)
@@ -239,7 +239,7 @@ pass_cli :: proc(args: []string) {
 	}
 	manifest := make(json.Object, context.temp_allocator)
 	manifest["name"] = json.String(PASS_HOST_NAME)
-	manifest["description"] = json.String("Roostr Pass: browser sign-ins from Chrome for Roostr")
+	manifest["description"] = json.String("Roostr Ext: browser sign-ins from Chrome for Roostr")
 	manifest["path"] = json.String(exe)
 	manifest["type"] = json.String("stdio")
 	origins := make(json.Array, 0, 1, context.temp_allocator)
@@ -260,5 +260,5 @@ pass_cli :: proc(args: []string) {
 		}
 		fmt.println("wrote", path)
 	}
-	fmt.println("Roostr Pass can reach this computer's Roostr now: reload the extension in chrome://extensions.")
+	fmt.println("Roostr Ext can reach this computer's Roostr now: reload the extension in chrome://extensions.")
 }

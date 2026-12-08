@@ -315,7 +315,7 @@ Credentials made before keys were properties still carry `key_fields` and
 `secret` for computers on the previous harness; a browser login stored as one
 `session` JSON property is converted to `cookie_*` by the computer serving it.
 
-**Browser sign-ins come from Roostr Pass.** The Roostr Pass Chrome extension
+**Browser sign-ins come from Roostr Ext.** The Roostr Ext Chrome extension
 (`roostr-pass/`) brings them from the person's own Chrome: it talks to this
 computer through `glon-odin` in Chrome's native-host mode (`src/pass_host.odin`;
 register it once with `./glon-odin pass install <extension-id>`), which
@@ -323,12 +323,12 @@ forwards to the harness's service-only `GET /pass/watch` and `POST /pass/cookies
 (`harness/src/pass.ts`). The watch list is every browser-login credential (a
 login page and signed-in cookie; not Google) and whether it needs a fresh login:
 signed out or never filled in, with no delivered login still waiting for its
-check. For each that does, Roostr Pass sends that site's cookies once if Chrome
+check. For each that does, Roostr Ext sends that site's cookies once if Chrome
 is signed in to it - never the same cookies twice, never another account's (X's
 `twid`) - and otherwise badges its icon until the person signs in, whose cookie
 change sends it. The status a failing run or check leaves is the request: a run
 that meets a login wall writes `check_requested`, the serving computer's check
-writes Signed out, Roostr Pass answers, and a run blocked by the login retries
+writes Signed out, Roostr Ext answers, and a run blocked by the login retries
 once it is Connected again. The first computer to deliver wins: its login waits
 for the serving computer's check (`cookie_meta.at` newer than `checked_at`).
 Chrome reads the native host's manifest from `<profile dir>/NativeMessagingHosts`.
@@ -340,7 +340,7 @@ minutes - and the first time it meets cookies signed in on another computer it
 opens the site with them in a throwaway headless Chrome (remembered by hash in
 `~/.glon/session-checks.json`). A site that sends it to a login wall or clears
 the session cookie leaves the credential Signed out with "<site> didn't accept
-the login from <computer>" - the values stay, and Roostr Pass is asked again.
+the login from <computer>" - the values stay, and Roostr Ext is asked again.
 `/credentials/check` (try the cookies on the site now; a Google
 account's refresh token is exchanged with Google) runs only on the serving
 computer; another computer gets a 409 naming it. Any device can ask for the

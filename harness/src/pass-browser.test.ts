@@ -1,6 +1,6 @@
 /**
  * The `browser` tool's harness side (pass-browser.ts): the link's tickets,
- * commands over a fake Roostr Pass, the page as the agent reads it, the
+ * commands over a fake Roostr Ext, the page as the agent reads it, the
  * clear error when no Chrome is connected, and the Tools gate.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
@@ -50,7 +50,7 @@ afterEach(async () => {
 
 let current: BrowserLink | null = null;
 
-/** A Roostr Pass that answers each command with `answer(op, args)` (a thrown value: its refusal). */
+/** A Roostr Ext that answers each command with `answer(op, args)` (a thrown value: its refusal). */
 function fakeChrome(answer: (op: string, args: Record<string, unknown>, agent: { id: string; name: string }) => unknown): { sent: Array<Record<string, unknown>> } {
 	const sent: Array<Record<string, unknown>> = [];
 	const link: BrowserLink = {
@@ -170,11 +170,11 @@ test("a tab an action opened (a sign-in popup) comes back as the page, saying so
 	expect(out).toContain('Tab 9 · "Sign in to X" · https://x.com/i/oauth2/authorize');
 });
 
-test("Stop in Roostr Pass: the agent is told to stop and tell the person", async () => {
+test("Stop in Roostr Ext: the agent is told to stop and tell the person", async () => {
 	fakeChrome(() => {
-		throw Object.assign(new Error("The person pressed Stop in Roostr Pass."), { code: "stopped" });
+		throw Object.assign(new Error("The person pressed Stop in Roostr Ext."), { code: "stopped" });
 	});
-	await expect(browserAct(turn, { action: "snapshot", tab: 7 })).rejects.toThrow("pressed Stop in Roostr Pass on Studio Mac");
+	await expect(browserAct(turn, { action: "snapshot", tab: 7 })).rejects.toThrow("pressed Stop in Roostr Ext on Studio Mac");
 });
 
 test("Chrome going away mid-command is the same plain error", async () => {

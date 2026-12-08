@@ -1,7 +1,7 @@
 /**
- * Roostr Pass: browser sign-ins come from the person's own Chrome.
+ * Roostr Ext: browser sign-ins come from the person's own Chrome.
  *
- * The Roostr Pass extension (roostr-pass/) talks to this computer through
+ * The Roostr Ext extension (roostr-pass/) talks to this computer through
  * `glon-odin` in its Chrome native-host mode, which forwards to the two
  * service-only routes here (authserver.ts):
  *
@@ -27,7 +27,7 @@ import { credentialSession, deliveryWaiting, recipeOf, serviceCookies, sessionSi
 import { GOOGLE_SERVICE } from "./google-credentials";
 import { machineId } from "./roster";
 
-/** One credential as Roostr Pass sees it. */
+/** One credential as Roostr Ext sees it. */
 export interface PassLogin {
 	id: string;
 	name: string;
@@ -60,7 +60,7 @@ export type PassAnswer =
  */
 const ACCOUNT_COOKIES: Record<string, string> = { "x.com": "twid", "instagram.com": "ds_user_id" };
 
-/** A browser login Roostr Pass serves: a login page and a signed-in cookie (Google signs in its own way). */
+/** A browser login Roostr Ext serves: a login page and a signed-in cookie (Google signs in its own way). */
 export function passServes(row: CredentialRow): boolean {
 	const recipe = recipeOf(row.fields);
 	return row.service !== GOOGLE_SERVICE && !!recipe.loginUrl && !!recipe.sessionCookie;

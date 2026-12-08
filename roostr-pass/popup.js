@@ -69,7 +69,7 @@ function unreachable(result) {
       "div",
       { className: "message" },
       result.unreachable
-        ? el("div", {}, el("strong", { textContent: "Connect Roostr Pass to Roostr" }), "Run this once in your Roostr folder, then reload Roostr Pass in chrome://extensions:")
+        ? el("div", {}, el("strong", { textContent: "Connect Roostr Ext to Roostr" }), "Run this once in your Roostr folder, then reload Roostr Ext in chrome://extensions:")
         : el("div", {}, el("strong", { textContent: "Roostr didn't answer" }), result.error),
       result.unreachable ? el("div", { className: "command" }, el("code", { textContent: command }), copy) : null,
     ),

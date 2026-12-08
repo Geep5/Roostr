@@ -1,4 +1,4 @@
-// Roostr Pass's service worker: runs a pass (pass.js) when Chrome starts,
+// Roostr Ext's service worker: runs a pass (pass.js) when Chrome starts,
 // every minute while it is open, and a few seconds after a watched site's
 // signed-in cookie changes (the person just signed in); the badge counts the
 // logins waiting on the person, and a chime sounds when one starts waiting and
@@ -28,7 +28,7 @@ async function remind(count) {
   }
   if (Date.now() - chimedAt < CHIME_EVERY_MS) return;
   await chrome.storage.session.set({ chimedAt: Date.now() });
-  await chime().catch((err) => console.warn("Roostr Pass chime:", err));
+  await chime().catch((err) => console.warn("Roostr Ext chime:", err));
 }
 let running = null;
 let again = false;

@@ -7,7 +7,7 @@
  * OAuth client and refresh token in `key_*`. So an agent on ANY computer
  * can use a credential it lists in its Credentials property.
  *
- * A browser login comes from the person's own Chrome through Roostr Pass
+ * A browser login comes from the person's own Chrome through Roostr Ext
  * (pass.ts): a credential signed out (or never filled in) is what asks for
  * it. A Google account's Connect runs gws's sign-in on whichever computer
  * the app asks and saves the login onto the credential. `served_by` names the computer that looks
@@ -132,12 +132,12 @@ function liveState(row: CredentialRow): LiveState {
 		const labels = recipe.passwordFields.map((f) => seedFor(row.service)?.passwordFields?.find((p) => p.key === f.key)?.label ?? f.label);
 		return { status: "missing", auth: "", error: `No key yet - paste ${labels.map((l) => `"${l}"`).join(" and ")} to use it.` };
 	}
-	return { status: "missing", auth: "", error: `Roostr Pass brings the ${label} sign-in from Chrome: sign in to ${label} there if it asks.` };
+	return { status: "missing", auth: "", error: `Roostr Ext brings the ${label} sign-in from Chrome: sign in to ${label} there if it asks.` };
 }
 
-/** A signed-out browser login's error: Roostr Pass brings a fresh one. */
+/** A signed-out browser login's error: Roostr Ext brings a fresh one. */
 function passAsks(label: string): string {
-	return `The ${label} sign-in expired or was signed out - Roostr Pass brings a fresh one from Chrome (sign in to ${label} there if it asks).`;
+	return `The ${label} sign-in expired or was signed out - Roostr Ext brings a fresh one from Chrome (sign in to ${label} there if it asks).`;
 }
 
 type LiveState = { status: CredentialStatus; auth: CredentialRow["auth"]; error: string };
@@ -274,7 +274,7 @@ async function refusedState(row: CredentialRow, me: string): Promise<LiveState> 
 	const label = recipeOf(row.fields).label || "This site";
 	const from = sessionMeta(row.fields)?.signedInOn ?? "";
 	if (!from || from === me) return { status: "needs_auth", auth: "", error: passAsks(label) };
-	return { status: "needs_auth", auth: "", error: `${label} didn't accept the login from ${await computerName(from)} - sign in to ${label} again in Chrome; Roostr Pass sends it.` };
+	return { status: "needs_auth", auth: "", error: `${label} didn't accept the login from ${await computerName(from)} - sign in to ${label} again in Chrome; Roostr Ext sends it.` };
 }
 
 /**
@@ -336,7 +336,7 @@ export const CHECK_REQUEST_KEY = "check_requested";
 /**
  * A run met the credential signed out (a login wall, a refused token): ask
  * the computer serving it for the live check, which writes it signed out -
- * the status Roostr Pass answers with a fresh login. Any computer may ask.
+ * the status Roostr Ext answers with a fresh login. Any computer may ask.
  */
 export async function requestCredentialCheck(id: string): Promise<void> {
 	await setField(id, CHECK_REQUEST_KEY, iv(Date.now())).catch((err) => console.error(`[credentials] asking for a check of ${id.slice(0, 8)}:`, err instanceof Error ? err.message : err));
@@ -444,8 +444,8 @@ async function refreshCredentialsOnce(): Promise<CredentialRow[]> {
 				}
 				if (r.service === GOOGLE_SERVICE || r.service === POSTGRES_SERVICE) return publishState(r, false, await servedState(r, me));
 				const { row, refused } = await renewSession(await convertLegacySession(r, me), me);
-				if (refused) return publishState(row, false, { status: "needs_auth", auth: "", error: `${recipeOf(row.fields).label || row.name || "This site"} turned down the sign-in (${refused}) - Roostr Pass brings a fresh one from Chrome.` });
-				// A login Roostr Pass delivered gets its answer stamped even when the status reads the same, so the delivery stops waiting.
+				if (refused) return publishState(row, false, { status: "needs_auth", auth: "", error: `${recipeOf(row.fields).label || row.name || "This site"} turned down the sign-in (${refused}) - Roostr Ext brings a fresh one from Chrome.` });
+				// A login Roostr Ext delivered gets its answer stamped even when the status reads the same, so the delivery stops waiting.
 				return publishState(row, deliveryWaiting(row.fields), await servedState(row, me));
 			}),
 	);
@@ -520,13 +520,13 @@ async function keptHere(id: string): Promise<CredentialRow> {
  * Connect a credential from THIS computer: a Google account runs gws's
  * sign-in here (connectGoogle) and the computer serving it takes it from
  * there; a database has no sign-in, its Connect is its live check, on the
- * computer serving it. A browser login has no Connect: Roostr Pass brings it
+ * computer serving it. A browser login has no Connect: Roostr Ext brings it
  * from Chrome when the credential needs one (pass.ts).
  */
 export async function connectCredential(id: string): Promise<CredentialRow> {
 	const row = await credentialObject(id);
 	if (row.service === POSTGRES_SERVICE) return checkCredential(id);
-	if (row.service !== GOOGLE_SERVICE) throw new CredentialError(400, `${recipeOf(row.fields).label || "This credential"} has nothing to connect: a browser sign-in comes from Roostr Pass in Chrome, keys are pasted on it.`);
+	if (row.service !== GOOGLE_SERVICE) throw new CredentialError(400, `${recipeOf(row.fields).label || "This credential"} has nothing to connect: a browser sign-in comes from Roostr Ext in Chrome, keys are pasted on it.`);
 	if (!row.servedBy) throw new CredentialError(409, "Set this credential's Served by to a computer first.");
 	const me = await machineId();
 	const handOff = row.servedBy === me ? "" : `; Roostr then hands the login to ${await computerName(row.servedBy)}`;

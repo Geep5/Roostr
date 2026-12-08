@@ -1,4 +1,4 @@
-// Roostr Pass: what the extension does, kept apart from Chrome's events so
+// Roostr Ext: what the extension does, kept apart from Chrome's events so
 // background.js and the popup share it.
 //
 // Roostr (this computer's harness, through `glon-odin` as Chrome's native

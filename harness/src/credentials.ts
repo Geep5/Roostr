@@ -104,7 +104,7 @@ export const CREDENTIAL_SEEDS: CredentialSeed[] = [
 	{
 		key: "instagram",
 		label: "Instagram",
-		note: "Sign in to the account on instagram.com in Chrome; Roostr Pass brings the session here. Tools open Instagram's own pages signed in with it and read what those pages load (roostr.credentials.page with `capture`) - the DMs, for one; the cookies never reach an agent.",
+		note: "Sign in to the account on instagram.com in Chrome; Roostr Ext brings the session here. Tools open Instagram's own pages signed in with it and read what those pages load (roostr.credentials.page with `capture`) - the DMs, for one; the cookies never reach an agent.",
 		loginUrl: "https://www.instagram.com/accounts/login/",
 		sessionCookie: { host: "www.instagram.com", name: "sessionid" },
 	},
@@ -455,7 +455,7 @@ export function credentialSession(fields: Record<string, ValueJSON>): SessionCoo
 }
 
 /**
- * A login delivered (by Roostr Pass, cookie_meta's `at`) after the last
+ * A login delivered (by Roostr Ext, cookie_meta's `at`) after the last
  * answer from the computer serving it (`checked_at`): it waits for that
  * computer to try it.
  */

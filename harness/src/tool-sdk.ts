@@ -273,7 +273,7 @@ export interface Roostr {
 	shell(command: string): Promise<ShellRun>;
 	/** A live http(s) page through this computer's headless Chrome (browserless). Refused unless the agent's Tools list web_fetch. */
 	webPage(url: string): Promise<WebPage>;
-	/** Act in the person's own Chrome on this computer through Roostr Pass (pass-browser.ts): what it did, with the page as the agent reads it. Refused unless the agent's Tools list browser. */
+	/** Act in the person's own Chrome on this computer through Roostr Ext (pass-browser.ts): what it did, with the page as the agent reads it. Refused unless the agent's Tools list browser. */
 	browser(input: Record<string, unknown>): Promise<string>;
 	credentials: RoostrCredentials;
 	/** The skills this agent may read: its own space's (its own and everyone's there), narrowed by its Skills; machine skills only while working here, and only with the shell. */

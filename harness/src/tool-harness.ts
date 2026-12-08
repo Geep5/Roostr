@@ -266,7 +266,7 @@ export function harnessFor(ctx: ToolContext): HarnessServe {
 			const found = await credentialFor(ctx, textArg(service, "service"));
 			if (!found.ok) return { ok: false, unavailable: true, error: found.error };
 			const { row, cookies } = found.cred;
-			if (cookies.length === 0) return { ok: false, unavailable: true, error: `"${row.name}" has no browser sign-in yet - Roostr Pass brings it from Chrome once the person signs in there.` };
+			if (cookies.length === 0) return { ok: false, unavailable: true, error: `"${row.name}" has no browser sign-in yet - Roostr Ext brings it from Chrome once the person signs in there.` };
 			const page = await credentialPageAction(cookies, url, script, undefined, capture).catch((error: unknown) => new Error(errorText(error)));
 			if (page instanceof Error) return { ok: false, unavailable: false, error: page.message };
 			const signedOut = !page.arrived && LOGIN_WALL.test(page.url + page.title);

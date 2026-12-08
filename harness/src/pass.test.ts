@@ -23,7 +23,7 @@ function xRow(status: CredentialRow["status"], saved: SessionCookie[] = [], at =
 	return { id: "cred-x", name: "X", service: "x", account: "", servedBy: "machine-b", status, auth: "", error: "", fields };
 }
 
-describe("Roostr Pass: what needs a fresh login", () => {
+describe("Roostr Ext: what needs a fresh login", () => {
 	test("signed out or never filled in needs one; connected doesn't", () => {
 		expect(passNeeds(xRow("needs_auth", [cookie("auth_token", "old")]))).toBe(true);
 		expect(passNeeds(xRow("missing"))).toBe(true);
@@ -39,7 +39,7 @@ describe("Roostr Pass: what needs a fresh login", () => {
 		expect(passNeeds(xRow("needs_auth", [cookie("auth_token", "fresh")], 5_000, 6_000))).toBe(true);
 	});
 
-	test("Google and keys-only credentials aren't Roostr Pass's", () => {
+	test("Google and keys-only credentials aren't Roostr Ext's", () => {
 		const google = { ...xRow("missing"), service: "google-account" };
 		expect(passServes(google)).toBe(false);
 		const keys = xRow("missing");
@@ -49,7 +49,7 @@ describe("Roostr Pass: what needs a fresh login", () => {
 	});
 });
 
-describe("Roostr Pass: what a delivery comes to", () => {
+describe("Roostr Ext: what a delivery comes to", () => {
 	const dead = [cookie("auth_token", "old"), cookie("twid", "u%3D1")];
 
 	test("a live signed-in cookie for a signed-out credential is taken", () => {
@@ -75,7 +75,7 @@ describe("Roostr Pass: what a delivery comes to", () => {
 	});
 });
 
-describe("Roostr Pass: cookies from the extension", () => {
+describe("Roostr Ext: cookies from the extension", () => {
 	test("well-formed ones are kept as sent; malformed ones dropped", () => {
 		expect(passCookie({ name: "auth_token", value: "v", domain: ".x.com", path: "/", expires: -1, httpOnly: true, secure: true })).toEqual({ name: "auth_token", value: "v", domain: ".x.com", path: "/", expires: -1, httpOnly: true, secure: true });
 		expect(passCookie({ name: "a", value: "v", domain: ".x.com", path: "/", expires: "soon", httpOnly: true, secure: true })).toBeNull();

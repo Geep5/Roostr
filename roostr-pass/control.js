@@ -1,4 +1,4 @@
-// Roostr Pass lets this computer's Roostr agents use this Chrome (the
+// Roostr Ext lets this computer's Roostr agents use this Chrome (the
 // `browser` tool, harness/src/pass-browser.ts).
 //
 // The link: a one-use ticket from Roostr through the native host
@@ -416,9 +416,9 @@ const OPS = {
 /** One command from the harness: what to answer. */
 export async function runCommand(msg) {
   const { stopped } = await chrome.storage.local.get("stopped");
-  if (stopped) return { ok: false, code: "stopped", error: "The person pressed Stop in Roostr Pass." };
+  if (stopped) return { ok: false, code: "stopped", error: "The person pressed Stop in Roostr Ext." };
   const op = OPS[msg.op];
-  if (!op) return { ok: false, error: `Roostr Pass ${chrome.runtime.getManifest().version} can't "${msg.op}" - reload it in chrome://extensions.` };
+  if (!op) return { ok: false, error: `Roostr Ext ${chrome.runtime.getManifest().version} can't "${msg.op}" - reload it in chrome://extensions.` };
   await chrome.storage.session.set({ controller: { id: msg.agent?.id ?? "", name: msg.agent?.name || "an agent", at: Date.now() } });
   try {
     return { ok: true, value: await op(msg.args ?? {}) };

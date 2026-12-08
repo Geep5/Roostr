@@ -1,5 +1,5 @@
 /**
- * Roostr Pass's browser control (roostr-pass/control.js, page.js, chat.js):
+ * Roostr Ext's browser control (roostr-pass/control.js, page.js, chat.js):
  * reconnect backoff, the popup's control line, Stop refusing every command,
  * keys, new-tab adoption, page.js's reading of elements (roles, labels,
  * secret fields, page text, what counts as clickable, text matching) -
@@ -46,7 +46,7 @@ test("after Stop every command is refused before anything runs", async () => {
 			},
 		},
 	};
-	expect(await control.runCommand({ op: "open", args: { url: "https://example.com" }, agent: { id: "a", name: "A" } })).toEqual({ ok: false, code: "stopped", error: "The person pressed Stop in Roostr Pass." });
+	expect(await control.runCommand({ op: "open", args: { url: "https://example.com" }, agent: { id: "a", name: "A" } })).toEqual({ ok: false, code: "stopped", error: "The person pressed Stop in Roostr Ext." });
 	expect(touched).toBe(false);
 });
 

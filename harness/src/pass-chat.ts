@@ -1,5 +1,5 @@
 /**
- * Roostr Pass's side panel chat (roostr-pass/sidepanel.js), served over the
+ * Roostr Ext's side panel chat (roostr-pass/sidepanel.js), served over the
  * same ticketed link as the `browser` tool (pass-browser.ts): the extension
  * asks ({type:"request", id, method, params}), the harness answers
  * ({type:"reply", id, ok, value | error}) and pushes what changes in the
