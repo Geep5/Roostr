@@ -33,7 +33,6 @@ export const PRUNE_MINIMUM_SAVINGS = 20_000;
 /** Tools whose outputs are never pruned (OMP protects read/skill). */
 export const PRUNE_PROTECTED_TOOLS = new Set(["object_get", "skill_read"]);
 
-export const MAX_TOOL_ITERATIONS = 50;
 /** Output budget of one agent model call: room for a long document written in one tool call. */
 export const TURN_MAX_TOKENS = 16000;
 export const MAX_SPAWN_DEPTH = 3;

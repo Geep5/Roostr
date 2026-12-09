@@ -27,7 +27,7 @@ import { checkProjectFolder, folderHolder, workspaceAt, workspacePromptSection, 
 import { genesisCalls, genesisFingerprint, lastGenesis } from "./genesis";
 import { ensureAgentPrompt, promptFor, promptTarget } from "./prompts";
 import { digest } from "./memory";
-import { BLOCK_TOOL_RESULT, BLOCK_TOOL_USE, MAX_TOOL_ITERATIONS, TURN_MAX_TOKENS, truncateToolResult, type AnthropicContent, type LLMResult, type ToolDef } from "./types";
+import { BLOCK_TOOL_RESULT, BLOCK_TOOL_USE, TURN_MAX_TOKENS, truncateToolResult, type AnthropicContent, type LLMResult, type ToolDef } from "./types";
 import { LiveRun } from "./live";
 import { knowledgeBaseRows, kbPromptSection } from "./kb";
 
@@ -353,7 +353,8 @@ export async function runTurn(agentId: string, ref: ConvRef, opts: RunOptions = 
 	let unsaid = "";
 	/** Message attachments loaded this turn, by block id: each read once, not once per iteration. */
 	const attachmentCache = new Map<string, AnthropicContent[]>();
-	for (let iter = 0; iter < MAX_TOOL_ITERATIONS; iter++) {
+	// No cap on tool steps: a turn runs until the agent answers.
+	for (let iter = 0; ; iter++) {
 		// Fresh fetch each iteration: picks up steered user messages and the
 		// blocks we just appended.
 		const agent = await ensureAgentPrompt(await fetchObject(agentId));
@@ -488,8 +489,6 @@ export async function runTurn(agentId: string, ref: ConvRef, opts: RunOptions = 
 			await persistToolResult(ref, use.id, out.content, out.isError);
 		}
 	}
-	await setField(agentId, "last_run_iterations", iv(MAX_TOOL_ITERATIONS));
-	return "(stopped: tool iteration limit)";
 }
 
 /**
