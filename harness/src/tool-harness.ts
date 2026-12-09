@@ -59,11 +59,75 @@ function shq(v: string): string {
 	return `'${v.replace(/'/g, `'\''`)}'`;
 }
 
-/** `sh -lc command` in `cwd`, stopped past `timeoutMs` or when the run ends. */
-async function sh(command: string, cwd: string | undefined, timeoutMs: number, signal: AbortSignal): Promise<ShellRun> {
-	const proc = Bun.spawn(["sh", "-lc", command], { cwd, stdout: "pipe", stderr: "pipe", timeout: timeoutMs, signal });
-	const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-	return { exitCode: await proc.exited, stdout, stderr };
+/** After a command ends, how long its output may still arrive: a process it left running can hold the pipes open forever. */
+const OUTPUT_GRACE_MS = 3000;
+
+/** A stream read as it arrives: what came so far, whether it ended, and a stop. */
+function collect(stream: ReadableStream<Uint8Array>): { ended: Promise<void>; text: () => string; stop: () => void } {
+	const reader = stream.getReader();
+	const decoder = new TextDecoder();
+	let text = "";
+	const ended = (async () => {
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) return;
+			text += decoder.decode(value, { stream: true });
+		}
+	})().catch(() => {});
+	return { ended, text: () => text, stop: () => void reader.cancel().catch(() => {}) };
+}
+
+/** `pid` and every process under it, children first found by `pgrep -P`. */
+function processTree(pid: number): number[] {
+	const out = Bun.spawnSync(["pgrep", "-P", String(pid)]).stdout.toString();
+	const children = out.split("\n").map(Number).filter((n) => Number.isInteger(n) && n > 0);
+	return [...children.flatMap(processTree), pid];
+}
+
+/** Stop `pid` and everything it started (a stopped shell's children would run on, orphaned). */
+function stopTree(pid: number): void {
+	for (const p of processTree(pid)) {
+		try {
+			process.kill(p, "SIGKILL");
+		} catch {
+			// Already gone.
+		}
+	}
+}
+
+/**
+ * `sh -lc command` in `cwd`. Past `timeoutMs`, or when the run ends, the command and every
+ * process it started are stopped. It answers once the command ends: a process the command
+ * left running on purpose (a server, a `&` job) that still holds its output doesn't keep the
+ * agent waiting - it is left running and the answer says so.
+ */
+export async function sh(command: string, cwd: string | undefined, timeoutMs: number, signal: AbortSignal, graceMs = OUTPUT_GRACE_MS): Promise<ShellRun> {
+	const proc = Bun.spawn(["sh", "-lc", command], { cwd, stdout: "pipe", stderr: "pipe" });
+	let stopped = "";
+	const stop = (why: string) => {
+		stopped ||= why;
+		stopTree(proc.pid);
+	};
+	const limit = setTimeout(() => stop(`[stopped: the command ran longer than ${Math.round(timeoutMs / 1000)}s - it and everything it started were stopped]`), timeoutMs);
+	const aborted = () => stop("[stopped: the run ended]");
+	if (signal.aborted) aborted();
+	else signal.addEventListener("abort", aborted, { once: true });
+	const out = collect(proc.stdout);
+	const err = collect(proc.stderr);
+	const exitCode = await proc.exited;
+	clearTimeout(limit);
+	signal.removeEventListener("abort", aborted);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const drained = await Promise.race([Promise.all([out.ended, err.ended]).then(() => true), new Promise<false>((r) => (timer = setTimeout(() => r(false), graceMs)))]);
+	clearTimeout(timer);
+	const notes = [stopped];
+	if (!drained) {
+		out.stop();
+		err.stop();
+		notes.push("[the command finished, but a process it started is still running and holding its output; it was left running]");
+	}
+	const note = notes.filter(Boolean).join("\n");
+	return { exitCode, stdout: out.text(), stderr: [err.text(), note].filter(Boolean).join(err.text().endsWith("\n") || !err.text() ? "" : "\n") };
 }
 
 // ── Capability holdups ───────────────────────────────────────────
