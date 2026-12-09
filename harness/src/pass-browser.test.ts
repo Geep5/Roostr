@@ -140,6 +140,16 @@ test("open sends the command with the agent, and the page comes back marked as t
 	expect(out.trimEnd().endsWith("[end of page content]")).toBe(true);
 });
 
+test("an agent's next open loads in the tab it works in; a new tab only when it asks, and another agent gets its own", async () => {
+	const chrome = fakeChrome((op, args) => (op === "open" ? page({ tab: typeof args.tab === "number" ? args.tab : 9 }) : null));
+	const agent = { ...turn, agentId: "agent-reuse" };
+	await browserAct(agent, { action: "open", url: "https://a.example/" });
+	await browserAct(agent, { action: "open", url: "https://b.example/" });
+	await browserAct(agent, { action: "open", url: "https://c.example/", new_tab: true });
+	await browserAct({ ...turn, agentId: "agent-other" }, { action: "open", url: "https://d.example/" });
+	expect(chrome.sent.map((s) => s.args)).toEqual([{ url: "https://a.example/" }, { url: "https://b.example/", tab: 9 }, { url: "https://c.example/" }, { url: "https://d.example/" }]);
+});
+
 test("click, type and select run as asked - no approval step - with the agent's numbers", async () => {
 	const chrome = fakeChrome(() => page());
 	await browserAct(turn, { action: "click", tab: 7, ref: 1 });

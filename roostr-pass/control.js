@@ -320,8 +320,14 @@ const OPS = {
     await setAgentTabs(out.map((t) => t.tab));
     return out;
   },
-  async open({ url }) {
+  /** `url` in `tab` (the agent's current tab) while it is still a Roostr tab, else in a new one in the group. */
+  async open({ url, tab: into }) {
     if (!/^https?:\/\//i.test(url)) throw new ControlError("url must be absolute http(s)");
+    if (into !== undefined && (await agentTabs()).includes(into) && (await chrome.tabs.get(into).catch(() => null))) {
+      await chrome.tabs.update(into, { url });
+      await settle(into);
+      return snapshot(into);
+    }
     const window = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
     const tab = window ? await chrome.tabs.create({ windowId: window.id, url, active: true }) : (await chrome.windows.create({ url, focused: false })).tabs[0];
     await setAgentTabs([...(await agentTabs()), tab.id]);

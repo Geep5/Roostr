@@ -334,6 +334,9 @@ export function target(input: Record<string, unknown>): { ref: number } | { text
 	throw new Error("say where: ref (from the latest page), text (the words it shows), or x and y (from a screenshot)");
 }
 
+/** The tab each agent last worked in: open loads there unless the agent asks for a new tab. */
+const currentTab = new Map<string, number>();
+
 /** What a browser call did, for the agent; throws (a tool error) when it can't. */
 export async function browserAct(turn: BrowserTurn, input: Record<string, unknown>): Promise<string> {
 	const action = String(input.action ?? "") as BrowserAction;
@@ -341,7 +344,11 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 	const notConnected = async (): Promise<Error> => new Error(`Chrome isn't open on ${await env.computer()} (or Roostr Ext there isn't connected), so nothing was done. Tell the person plainly: Chrome with Roostr Ext must be running on ${await env.computer()}.`);
 	if (!link) throw await notConnected();
 	const agent = { id: turn.agentId, name: await env.agentName(turn.agentId) };
-	const page = async (op: string, args: Record<string, unknown>, textLimit = ACTION_TEXT): Promise<string> => formatSnapshot((await command(op, args, agent)) as PageSnapshot, textLimit);
+	const page = async (op: string, args: Record<string, unknown>, textLimit = ACTION_TEXT): Promise<string> => {
+		const snap = (await command(op, args, agent)) as PageSnapshot;
+		currentTab.set(turn.agentId, snap.tab);
+		return formatSnapshot(snap, textLimit);
+	};
 	const tab = (): number => numberArg(input.tab, "tab");
 	const ref = (): number => numberArg(input.ref, "ref");
 	try {
@@ -354,7 +361,10 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 			case "open": {
 				const url = String(input.url ?? "").trim();
 				if (!/^https?:\/\//i.test(url)) throw new Error("url must be absolute http(s)");
-				return await page("open", { url });
+				// The tab named, else the one this agent works in (Chrome makes one when it's gone); new_tab: a new one.
+				const fresh = input.new_tab === true || input.new_tab === "true";
+				const into = fresh ? undefined : input.tab !== undefined && input.tab !== "" ? tab() : currentTab.get(turn.agentId);
+				return await page("open", into === undefined ? { url } : { url, tab: into });
 			}
 			case "snapshot":
 				return await page("snapshot", { tab: tab() }, SNAPSHOT_TEXT);
