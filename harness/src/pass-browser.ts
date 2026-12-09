@@ -334,8 +334,12 @@ export function target(input: Record<string, unknown>): { ref: number } | { text
 	throw new Error("say where: ref (from the latest page), text (the words it shows), or x and y (from a screenshot)");
 }
 
-/** The tab each agent last worked in: open loads there unless the agent asks for a new tab. */
-const currentTab = new Map<string, number>();
+/**
+ * Each chat's tab: the one last worked in from that object's chat. Every agent answering there -
+ * the person tags one, agents tag each other - works in it: open loads there unless an agent asks
+ * for a new tab, and the other actions act there when no tab is named.
+ */
+const chatTab = new Map<string, number>();
 
 /** What a browser call did, for the agent; throws (a tool error) when it can't. */
 export async function browserAct(turn: BrowserTurn, input: Record<string, unknown>): Promise<string> {
@@ -346,33 +350,42 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 	const agent = { id: turn.agentId, name: await env.agentName(turn.agentId) };
 	const page = async (op: string, args: Record<string, unknown>, textLimit = ACTION_TEXT): Promise<string> => {
 		const snap = (await command(op, args, agent)) as PageSnapshot;
-		currentTab.set(turn.agentId, snap.tab);
+		chatTab.set(turn.surface, snap.tab);
 		return formatSnapshot(snap, textLimit);
 	};
-	const tab = (): number => numberArg(input.tab, "tab");
+	const tab = (): number => {
+		if (input.tab !== undefined && input.tab !== "") return numberArg(input.tab, "tab");
+		const shared = chatTab.get(turn.surface);
+		if (shared === undefined) throw new Error("This chat has no tab yet: open a url first (tabs lists the Roostr tabs), or name a tab.");
+		return shared;
+	};
 	const ref = (): number => numberArg(input.ref, "ref");
 	try {
 		switch (action) {
 			case "tabs": {
 				const tabs = (await command("tabs", {}, agent)) as Array<{ tab: number; title: string; url: string; active: boolean }>;
 				if (tabs.length === 0) return "No Roostr tabs are open. Use action open with a url.";
-				return tabs.map((t) => `Tab ${t.tab}${t.active ? " (showing)" : ""} · ${quoted(t.title || "(untitled)")} · ${t.url}`).join("\n");
+				const shared = chatTab.get(turn.surface);
+				return tabs.map((t) => `Tab ${t.tab}${t.tab === shared ? " (this chat's tab)" : ""}${t.active ? " (showing)" : ""} · ${quoted(t.title || "(untitled)")} · ${t.url}`).join("\n");
 			}
 			case "open": {
 				const url = String(input.url ?? "").trim();
 				if (!/^https?:\/\//i.test(url)) throw new Error("url must be absolute http(s)");
-				// The tab named, else the one this agent works in (Chrome makes one when it's gone); new_tab: a new one.
+				// The tab named, else this chat's (Chrome makes one when it's gone); new_tab: a new one.
 				const fresh = input.new_tab === true || input.new_tab === "true";
-				const into = fresh ? undefined : input.tab !== undefined && input.tab !== "" ? tab() : currentTab.get(turn.agentId);
+				const into = fresh ? undefined : input.tab !== undefined && input.tab !== "" ? tab() : chatTab.get(turn.surface);
 				return await page("open", into === undefined ? { url } : { url, tab: into });
 			}
 			case "snapshot":
 				return await page("snapshot", { tab: tab() }, SNAPSHOT_TEXT);
 			case "back":
 				return await page("back", { tab: tab() });
-			case "close":
-				await command("close", { tab: tab() }, agent);
-				return `Tab ${tab()} closed.`;
+			case "close": {
+				const closing = tab();
+				await command("close", { tab: closing }, agent);
+				if (chatTab.get(turn.surface) === closing) chatTab.delete(turn.surface);
+				return `Tab ${closing} closed.`;
+			}
 			case "scroll":
 				return await page("scroll", { tab: tab(), direction: input.direction === "up" ? "up" : "down", ...(input.ref !== undefined ? { ref: ref() } : {}) });
 			case "select":

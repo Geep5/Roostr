@@ -140,14 +140,26 @@ test("open sends the command with the agent, and the page comes back marked as t
 	expect(out.trimEnd().endsWith("[end of page content]")).toBe(true);
 });
 
-test("an agent's next open loads in the tab it works in; a new tab only when it asks, and another agent gets its own", async () => {
-	const chrome = fakeChrome((op, args) => (op === "open" ? page({ tab: typeof args.tab === "number" ? args.tab : 9 }) : null));
-	const agent = { ...turn, agentId: "agent-reuse" };
-	await browserAct(agent, { action: "open", url: "https://a.example/" });
-	await browserAct(agent, { action: "open", url: "https://b.example/" });
-	await browserAct(agent, { action: "open", url: "https://c.example/", new_tab: true });
-	await browserAct({ ...turn, agentId: "agent-other" }, { action: "open", url: "https://d.example/" });
-	expect(chrome.sent.map((s) => s.args)).toEqual([{ url: "https://a.example/" }, { url: "https://b.example/", tab: 9 }, { url: "https://c.example/" }, { url: "https://d.example/" }]);
+test("agents in one chat share its tab: open loads there, actions without a tab act there; another chat gets its own; new_tab when asked", async () => {
+	let next = 20;
+	const chrome = fakeChrome((op, args) => page({ tab: typeof args.tab === "number" ? args.tab : next++ }));
+	const finance = { ...turn, agentId: "agent-finance", surface: "chat-books" };
+	const helper = { ...turn, agentId: "agent-helper", surface: "chat-books" };
+	await expect(browserAct(finance, { action: "snapshot" })).rejects.toThrow("This chat has no tab yet");
+	await browserAct(finance, { action: "open", url: "https://a.example/" }); // tab 20
+	await browserAct(helper, { action: "open", url: "https://b.example/" }); // the tagged agent: same tab
+	await browserAct(helper, { action: "snapshot" });
+	await browserAct({ ...turn, agentId: "agent-finance", surface: "chat-other" }, { action: "open", url: "https://c.example/" }); // tab 21
+	await browserAct(finance, { action: "open", url: "https://d.example/", new_tab: true }); // tab 22, now the chat's
+	await browserAct(helper, { action: "click", text: "Next" });
+	expect(chrome.sent.map((s) => [s.op, s.args])).toEqual([
+		["open", { url: "https://a.example/" }],
+		["open", { url: "https://b.example/", tab: 20 }],
+		["snapshot", { tab: 20 }],
+		["open", { url: "https://c.example/" }],
+		["open", { url: "https://d.example/" }],
+		["click", { tab: 22, text: "Next" }],
+	]);
 });
 
 test("click, type and select run as asked - no approval step - with the agent's numbers", async () => {
