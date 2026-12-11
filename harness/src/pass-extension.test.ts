@@ -6,10 +6,13 @@
  * in a real headless Chrome when this computer has one, what page.js lists
  * and clicks on a page of divs with click handlers - and what the toolbar
  * icon does (attention.js): the popup only while a login needs the person
- * or an agent is in control, otherwise Roostr in the side panel.
+ * or an agent is in control, otherwise Roostr in the side panel - and remote
+ * mode (remote.js, relay.js): the panel on a computer without Roostr, carrying
+ * the app's requests to the person's serving computer over their relay.
  */
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, nip44 } from "nostr-tools";
 import { chromeBinary, credentialPageAction } from "./browser";
 
 const dir = join(import.meta.dir, "..", "..", "roostr-pass");
@@ -17,6 +20,8 @@ const dir = join(import.meta.dir, "..", "..", "roostr-pass");
 const control = await import(join(dir, "control.js"));
 const attention = await import(join(dir, "attention.js"));
 const app = await import(join(dir, "app.js"));
+const remote = await import(join(dir, "remote.js"));
+const relay = await import(join(dir, "relay.js"));
 const pageSource = await Bun.file(join(dir, "page.js")).text();
 const page = new Function(`${pageSource}; const p = globalThis.__roostrPage; delete globalThis.__roostrPage; return p;`)();
 
@@ -227,4 +232,306 @@ test("the panel opens the page's Website object in the app; a new site is offere
 	// A remembered space that's gone, or nothing to go on: Roostr's own order.
 	expect(ids(app.orderSpaces(spaces, "", "gone"))).toEqual(["a", "b", "c"]);
 	expect(ids(app.orderSpaces(spaces, "", ""))).toEqual(["a", "b", "c"]);
+});
+
+// ── Remote mode ──────────────────────────────────────────────────────────
+
+/** Timers the test runs by hand: `advance(ms)` fires what is due, in order. */
+function fakeTimers() {
+	let now = 0;
+	let next = 0;
+	const due = new Map<number, { at: number; fn: () => void; every: number }>();
+	return {
+		now: () => now,
+		setTimeout: (fn: () => void, ms: number) => (due.set(++next, { at: now + ms, fn, every: 0 }), next),
+		setInterval: (fn: () => void, ms: number) => (due.set(++next, { at: now + ms, fn, every: ms }), next),
+		clearTimeout: (id: number) => due.delete(id),
+		clearInterval: (id: number) => due.delete(id),
+		pending: () => due.size,
+		advance(ms: number) {
+			const end = now + ms;
+			for (;;) {
+				const [id, timer] = [...due].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0] ?? [];
+				if (!timer) break;
+				now = timer.at;
+				if (timer.every) timer.at += timer.every;
+				else due.delete(id!);
+				timer.fn();
+			}
+			now = end;
+		},
+	};
+}
+
+test("the panel uses this computer's Roostr when it answers, else the account's computer through the hosted app", () => {
+	expect(remote.panelMode(true)).toBe("local");
+	expect(remote.panelMode(false)).toBe("remote");
+	// Testing bridge mode against a local app forces remote mode; an address the panel won't talk to doesn't.
+	expect(remote.panelMode(true, "http://127.0.0.1:5190/app#roostr-bridge=1")).toBe("remote");
+	expect(remote.panelMode(true, "https://evil.example/app")).toBe("local");
+	expect(remote.remoteAppAddress("")).toBe("https://roostr.space/app#roostr-bridge=1");
+	expect(remote.remoteAppAddress("https://evil.example/app")).toBe("https://roostr.space/app#roostr-bridge=1");
+	expect(remote.appOrigin(remote.REMOTE_APP)).toBe("https://roostr.space");
+	expect(remote.appOrigin("https://roostr.space.evil.example/app")).toBe("");
+});
+
+test("the panel listens only to its own frame, on the app's origins, and only to bridge messages", () => {
+	const frame = {};
+	const hello = { roostr: "bridge-hello" };
+	expect(remote.appMessage({ source: frame, origin: "https://roostr.space", data: hello }, frame)).toEqual(hello);
+	expect(remote.appMessage({ source: frame, origin: "http://127.0.0.1:5190", data: hello }, frame)).toEqual(hello);
+	expect(remote.appMessage({ source: {}, origin: "https://roostr.space", data: hello }, frame)).toBeNull();
+	expect(remote.appMessage({ source: frame, origin: "https://evil.example", data: hello }, frame)).toBeNull();
+	expect(remote.appMessage({ source: frame, origin: "https://roostr.space", data: { roostr: "pair" } }, frame)).toBeNull();
+	expect(remote.appMessage({ source: frame, origin: "https://roostr.space", data: "bridge-hello" }, frame)).toBeNull();
+	expect(remote.appMessage({ source: null, origin: "https://roostr.space", data: hello }, null)).toBeNull();
+});
+
+test("the key is taken as nsec or hex, and a wrong one is refused without repeating it", () => {
+	const sk = generateSecretKey();
+	const hex = Buffer.from(sk).toString("hex");
+	expect(remote.parseKey(`  ${nip19.nsecEncode(sk)}\n`)).toBe(hex);
+	expect(remote.parseKey(hex.toUpperCase())).toBe(hex);
+	const npub = nip19.npubEncode(getPublicKey(sk));
+	for (const wrong of [npub, "nsec1notakey", "", hex.slice(2)]) {
+		let error = "";
+		try {
+			remote.parseKey(wrong);
+		} catch (err) {
+			error = (err as Error).message;
+		}
+		expect(error).toContain("isn't a private key");
+		if (wrong) expect(error).not.toContain(wrong);
+	}
+});
+
+test("relays default to Roostr's own and must be ws addresses", () => {
+	expect(remote.parseRelays("")).toEqual(["wss://roostr-relay.fly.dev"]);
+	expect(remote.parseRelays(" wss://a.example\nwss://b.example, wss://a.example ")).toEqual(["wss://a.example", "wss://b.example"]);
+	expect(() => remote.parseRelays("https://a.example")).toThrow("isn't a relay address");
+	expect(() => remote.parseRelays("wss://user:pw@a.example")).toThrow("isn't a relay address");
+});
+
+test("pipe messages are the account's own: self-encrypted, signed, tagged for this client, and the host's answers open", () => {
+	const sk = generateSecretKey();
+	const id = remote.identity(Buffer.from(sk).toString("hex"));
+	expect(id.pk).toBe(getPublicKey(sk));
+	const sealed = remote.seal(id, { type: "req", id: "r1", method: "GET", path: "/api/settings", body: null }, remote.requestTags("client-1", "machine-9"), 1_700_000_000_000);
+	expect(sealed.kind).toBe(25081);
+	expect(sealed.pubkey).toBe(id.pk);
+	expect(sealed.created_at).toBe(1_700_000_000);
+	expect(sealed.tags).toEqual([["c", "client-1"], ["m", "machine-9"]]);
+	// The host reads it the way harness/src/nostrsync.ts self-encrypts.
+	const hostKey = nip44.getConversationKey(sk, getPublicKey(sk));
+	expect(JSON.parse(nip44.decrypt(sealed.content, hostKey))).toEqual({ type: "req", id: "r1", method: "GET", path: "/api/settings", body: null });
+	expect(remote.requestTags("client-1")).toEqual([["c", "client-1"]]);
+
+	const host = (content: unknown, key = sk, tags = [["c", "client-1"]]) => finalizeEvent({ kind: 25081, created_at: 1_700_000_001, tags, content: nip44.encrypt(JSON.stringify(content), nip44.getConversationKey(key, getPublicKey(key))) }, key);
+	const here = { type: "here", machine: "machine-9", host: "Mac Studio" };
+	expect(remote.unseal(id, "client-1", host(here))).toEqual(here);
+	// Another account (even one encrypting to itself), another client, a forged or garbled event: nothing.
+	expect(remote.unseal(id, "client-1", host(here, generateSecretKey()))).toBeNull();
+	expect(remote.unseal(id, "client-1", host(here, sk, [["c", "client-2"]]))).toBeNull();
+	expect(remote.unseal(id, "client-1", { ...host(here), content: host({ type: "res" }).content })).toBeNull();
+	expect(remote.unseal(id, "client-1", { ...host(here), kind: 1 })).toBeNull();
+	expect(remote.unseal(id, "client-1", host("just a string"))).toBeNull();
+	expect(remote.pipeFilter(id, "client-1", 1_700_000_000_000)).toEqual({ kinds: [25081], authors: [id.pk], "#c": ["client-1"], since: 1_700_000_000 - 60 });
+});
+
+test("the computers that answered are listed once each, in order of answer", () => {
+	let hosts: Array<{ machine: string; host: string }> = [];
+	hosts = remote.addHost(hosts, { type: "here", machine: "m1", host: "Mac Studio" });
+	hosts = remote.addHost(hosts, { type: "here", machine: "m2", host: "" });
+	hosts = remote.addHost(hosts, { type: "here", machine: "m1", host: "Mac Studio" });
+	hosts = remote.addHost(hosts, { type: "res", machine: "m3" });
+	expect(hosts).toEqual([
+		{ machine: "m1", host: "Mac Studio" },
+		{ machine: "m2", host: "m2" },
+	]);
+});
+
+test("split answers are put back together in order, whatever order the parts come in", () => {
+	const timers = fakeTimers();
+	const parts = new remote.Parts(timers.now);
+	const whole = { type: "res", id: "r1", status: 200, body: "plain" };
+	expect(parts.add(whole)).toBe(whole);
+	expect(parts.add({ type: "res", id: "r2", status: 200, part: 2, parts: 3, body: "C" })).toBeNull();
+	expect(parts.add({ type: "res", id: "r2", status: 200, part: 0, parts: 3, body: "A" })).toBeNull();
+	expect(parts.add({ type: "res", id: "r2", status: 200, part: 0, parts: 3, body: "A" })).toBeNull();
+	expect(parts.add({ type: "res", id: "r2", status: 200, part: 1, parts: 3, body: "B" })).toEqual({ type: "res", id: "r2", status: 200, body: "ABC" });
+	// Events go by eid, their payload in `data`.
+	expect(parts.add({ type: "event", eid: "e1", part: 1, parts: 2, data: "}" })).toBeNull();
+	expect(parts.add({ type: "event", eid: "e1", part: 0, parts: 2, data: "{" })).toEqual({ type: "event", eid: "e1", data: "{}" });
+	expect(parts.add({ type: "res", id: "r3", part: 5, parts: 2, body: "x" })).toBeNull();
+	// A part lost on the way: the rest is dropped after two minutes, and a fresh answer starts over.
+	expect(parts.add({ type: "res", id: "r4", status: 200, part: 0, parts: 2, body: "old" })).toBeNull();
+	timers.advance(remote.PARTS_MAX_AGE_MS + 1);
+	expect(parts.add({ type: "res", id: "r4", status: 200, part: 1, parts: 2, body: "B" })).toBeNull();
+	expect(parts.add({ type: "res", id: "r4", status: 200, part: 0, parts: 2, body: "A" })?.body).toBe("AB");
+});
+
+function bridgeOf(timers = fakeTimers()) {
+	const sent: Array<{ message: Record<string, unknown>; machine: string }> = [];
+	const posted: Array<Record<string, unknown>> = [];
+	const status: string[] = [];
+	const bridge = new remote.Bridge({
+		host: { machine: "machine-9", host: "Mac Studio" },
+		send: (message: Record<string, unknown>, machine: string) => sent.push({ message, machine }),
+		post: (message: Record<string, unknown>) => posted.push(message),
+		status: (text: string) => status.push(text),
+		timers,
+		now: timers.now,
+	});
+	return { bridge, sent, posted, status, timers };
+}
+
+test("the bridge answers the app's hello and carries its requests to the chosen computer and the answers back", () => {
+	const { bridge, sent, posted } = bridgeOf();
+	bridge.fromApp({ roostr: "bridge-hello" });
+	expect(posted.pop()).toEqual({ roostr: "bridge-ready", host: "Mac Studio" });
+
+	bridge.fromApp({ roostr: "bridge-req", id: "app-1", method: "POST", path: "/api/query", body: '{"type":"task"}' });
+	bridge.fromApp({ roostr: "bridge-req", id: "app-2", method: "GET", path: "/api/settings", body: null });
+	expect(sent.map((s) => s.machine)).toEqual(["machine-9", "machine-9"]);
+	const [first, second] = sent.map((s) => s.message);
+	expect(first).toMatchObject({ type: "req", method: "POST", path: "/api/query", body: '{"type":"task"}' });
+	expect(second).toMatchObject({ type: "req", method: "GET", path: "/api/settings", body: null });
+	// The panel's own ids: two panels with the same client id can't take each other's answers.
+	expect(first.id).not.toBe("app-1");
+	expect(first.id).not.toBe(second.id);
+
+	bridge.fromHost({ type: "res", id: second.id, status: 0, error: "store down" });
+	bridge.fromHost({ type: "res", id: first.id, status: 200, part: 1, parts: 2, body: "]}" });
+	bridge.fromHost({ type: "res", id: first.id, status: 200, part: 0, parts: 2, body: '{"objects":[' });
+	expect(posted).toEqual([
+		{ roostr: "bridge-res", id: "app-2", status: 0, error: "store down" },
+		{ roostr: "bridge-res", id: "app-1", status: 200, body: '{"objects":[]}' },
+	]);
+	// Answered once: a copy from a second relay, or an answer nobody asked for, goes nowhere.
+	bridge.fromHost({ type: "res", id: first.id, status: 200, body: "again" });
+	bridge.fromHost({ type: "res", id: "someone-else", status: 200, body: "x" });
+	bridge.fromHost({ type: "req", id: first.id, method: "GET", path: "/", body: null });
+	expect(posted).toHaveLength(2);
+
+	bridge.fromApp({ roostr: "bridge-req", id: "app-3", method: "DELETE", path: "/api/x", body: null });
+	bridge.fromApp({ roostr: "bridge-req", id: "app-4", method: "GET", path: "https://evil.example/", body: null });
+	expect(posted.slice(2).map((p) => [p.id, p.status])).toEqual([
+		["app-3", 0],
+		["app-4", 0],
+	]);
+	expect(sent).toHaveLength(2);
+});
+
+test("a computer that doesn't answer in 30 s fails the request and says so on the panel, until it answers again", () => {
+	const { bridge, sent, posted, status, timers } = bridgeOf();
+	bridge.fromApp({ roostr: "bridge-req", id: "app-1", method: "GET", path: "/api/channels", body: null });
+	timers.advance(29_000);
+	expect(posted).toEqual([]);
+	timers.advance(1_000);
+	expect(posted).toEqual([{ roostr: "bridge-res", id: "app-1", status: 0, error: "Mac Studio unreachable: no answer in 30 s." }]);
+	expect(status.at(-1)).toContain("Mac Studio isn't answering");
+	// Too late: the app already has its answer.
+	bridge.fromHost({ type: "res", id: sent[0].message.id, status: 200, body: "late" });
+	expect(posted).toHaveLength(1);
+
+	// A long answer still coming in parts keeps its request alive.
+	bridge.fromApp({ roostr: "bridge-req", id: "app-2", method: "GET", path: "/api/objects/x", body: null });
+	const id = sent[1].message.id;
+	timers.advance(25_000);
+	bridge.fromHost({ type: "res", id, status: 200, part: 0, parts: 2, body: "A" });
+	timers.advance(25_000);
+	bridge.fromHost({ type: "res", id, status: 200, part: 1, parts: 2, body: "B" });
+	expect(posted.at(-1)).toEqual({ roostr: "bridge-res", id: "app-2", status: 200, body: "AB" });
+	expect(status.at(-1)).toBe("");
+	expect(timers.pending()).toBe(0);
+});
+
+test("the app's event stream is subscribed at once and renewed every minute while the panel is open", () => {
+	const { bridge, sent, posted, timers } = bridgeOf();
+	bridge.fromApp({ roostr: "bridge-events-open" });
+	expect(sent).toEqual([{ message: { type: "events", ttl: 120_000 }, machine: "machine-9" }]);
+	// The app reconnecting its stream asks again, without a second renewal running.
+	bridge.fromApp({ roostr: "bridge-events-open" });
+	timers.advance(120_000);
+	expect(sent.map((s) => s.message.type)).toEqual(["events", "events", "events", "events"]);
+
+	bridge.fromHost({ type: "event", data: '{"kind":"change"}' });
+	bridge.fromHost({ type: "event", eid: "e1", part: 1, parts: 2, data: "b" });
+	bridge.fromHost({ type: "event", eid: "e1", part: 0, parts: 2, data: "a" });
+	expect(posted).toEqual([
+		{ roostr: "bridge-event", data: '{"kind":"change"}' },
+		{ roostr: "bridge-event", data: "ab" },
+	]);
+
+	bridge.close();
+	timers.advance(600_000);
+	expect(sent).toHaveLength(4);
+	expect(timers.pending()).toBe(0);
+});
+
+class FakeSocket {
+	static all: FakeSocket[] = [];
+	sent: unknown[] = [];
+	onopen?: () => void;
+	onmessage?: (message: { data: string }) => void;
+	onclose?: () => void;
+	onerror?: () => void;
+	constructor(readonly url: string) {
+		FakeSocket.all.push(this);
+	}
+	send(frame: string) {
+		this.sent.push(JSON.parse(frame));
+	}
+	close() {
+		this.onclose?.();
+	}
+	deliver(data: unknown) {
+		this.onmessage?.({ data: JSON.stringify(data) });
+	}
+}
+
+test("the relay pipe subscribes on connect, sends to every relay, waits for a relay that is down only as long as the app waits, and reconnects", () => {
+	FakeSocket.all = [];
+	const timers = fakeTimers();
+	const received: string[] = [];
+	let asked = 0;
+	const pipe = new relay.RelayPipe(["wss://a.example", "wss://b.example"], () => ({ kinds: [25081], n: ++asked }), (event: { id: string }) => received.push(event.id), { WebSocket: FakeSocket, timers, now: timers.now }).start();
+	const [a, b] = FakeSocket.all;
+	expect([a.url, b.url]).toEqual(["wss://a.example", "wss://b.example"]);
+
+	// Published before either relay is up: each gets it once it is, after the subscription.
+	expect(pipe.publish({ id: "who" })).toBe(0);
+	a.onopen!();
+	expect(a.sent).toEqual([["REQ", pipe.sub, { kinds: [25081], n: 1 }], ["EVENT", { id: "who" }]]);
+	expect(pipe.publish({ id: "req-1" })).toBe(1);
+	timers.advance(relay.QUEUE_MAX_AGE_MS + 1);
+	b.onopen!();
+	// "who" and "req-1" waited too long for b: the app has given up on them.
+	expect(b.sent).toEqual([["REQ", pipe.sub, { kinds: [25081], n: 2 }]]);
+
+	// The same event from both relays reaches the panel once; other subscriptions' events not at all.
+	a.deliver(["EVENT", pipe.sub, { id: "e1" }]);
+	b.deliver(["EVENT", pipe.sub, { id: "e1" }]);
+	b.deliver(["EVENT", "other", { id: "e2" }]);
+	a.deliver(["NOTICE", "hello"]);
+	expect(received).toEqual(["e1"]);
+
+	// A dropped relay comes back after 1 s, then 2 s, and subscribes again.
+	a.close();
+	expect(FakeSocket.all).toHaveLength(2);
+	timers.advance(1_000);
+	const a2 = FakeSocket.all[2];
+	expect(a2.url).toBe("wss://a.example");
+	a2.close();
+	timers.advance(1_999);
+	expect(FakeSocket.all).toHaveLength(3);
+	timers.advance(1);
+	FakeSocket.all[3].onopen!();
+	expect(FakeSocket.all[3].sent[0]).toEqual(["REQ", pipe.sub, { kinds: [25081], n: 3 }]);
+	expect(relay.relayBackoff(10)).toBe(30_000);
+
+	// Closed: no reconnecting.
+	pipe.close();
+	timers.advance(60_000);
+	expect(FakeSocket.all).toHaveLength(4);
 });

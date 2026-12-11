@@ -37,4 +37,45 @@ one-time setup above - the icon opens a popup with just that, and Open Roostr.
 "🐓 Roostr" tab group, Chrome's "is being debugged" bar shows on them, and Stop is in
 the popup while one works - and always on the icon's right-click menu.
 
-Roostr (the daemon and harness) must run on the same computer as Chrome.
+Everything above needs Roostr (the daemon and harness) on the same computer as
+Chrome. On a computer without it the side panel works in remote mode.
+
+## Remote mode: your Roostr from another computer
+
+When nothing answers at http://127.0.0.1:5190, the side panel shows Roostr from
+your own computer (the one that serves your agents, say the Mac Studio) instead,
+without copying anything here (remote.js, relay.js; the message contract is in
+their header comments):
+
+1. **Paste your account's private key** once (`nsec1…`: `./glon-odin key-export`
+   on your Roostr computer, or the app's Settings → Reveal private key), and the
+   relays (default `wss://roostr-relay.fly.dev`). The key is the account: whoever
+   holds it reaches your computers. It stays in this Chrome's
+   `chrome.storage.local` (`remoteKey`) and is never logged.
+2. **Pick the computer**: the panel asks your computers over the relay who is
+   there, and lists those that answer (the first one first). Roostr must run on
+   it, up to date.
+3. Roostr opens from https://roostr.space/app in bridge mode: every request it
+   makes goes, encrypted to your own key (Nostr kind 25081, NIP-44), to that
+   computer, whose own store answers it; its live changes come back the same way.
+   The line under the app names the computer, says when it stops answering (no
+   answer in 30 s), and has **Change computer** and **Forget key**.
+
+**Forget key** is how you take access away from this Chrome: the key and the
+chosen computer are removed, and nothing reaches your computers from here until
+the key is pasted again. Removing Roostr Ext does the same.
+
+Testing bridge mode against a local web app: set `remoteApp` in the extension's
+`chrome.storage.local` to `http://127.0.0.1:5190/app#roostr-bridge=1` (from the
+side panel's DevTools console: `chrome.storage.local.set({ remoteApp: … })`); the
+panel then uses remote mode with that address. Remove it to go back.
+
+**vendor/nostr.js** is the part of nostr-tools the panel uses (signing, NIP-44,
+nip19), bundled from the harness's own copy. After updating nostr-tools in
+`harness/`, regenerate it from this folder:
+
+```bash
+bun build vendor/nostr-entry.js --format esm --minify --target browser \
+  --banner "// Generated from vendor/nostr-entry.js (nostr-tools, harness/node_modules) - see README.md. Do not edit." \
+  --outfile vendor/nostr.js
+```
