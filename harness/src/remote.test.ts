@@ -140,7 +140,7 @@ const gunzip = (parts: Array<Record<string, unknown>>, field = "body") => Buffer
 test("a request runs against the store and comes back; a big body gzipped, in ordered parts", async () => {
 	await answerer.receive(request({ type: "req", id: "q1", method: "POST", path: "/api/query", body: '{"type":"task"}' }));
 	await answerer.receive(request({ type: "req", id: "o1", method: "GET", path: "/api/objects/missing", body: null }));
-	await answerer.receive(request({ type: "req", id: "b1", method: "GET", path: "/api/big", body: null }));
+	await answerer.receive(request({ type: "req", id: "b1", method: "GET", path: "/api/big", body: null, zip: "gzip" }));
 	expect(store.requests).toEqual(['POST /api/query {"type":"task"}', "GET /api/objects/missing", "GET /api/big"]);
 
 	const [query, missing, ...big] = answers();
@@ -156,11 +156,18 @@ test("store JSON shrinks under gzip: hundreds of kilobytes of objects go as one 
 	const objects = JSON.stringify(Array.from({ length: 6000 }, (_, i) => ({ id: `obj-${i}`, typeKey: "task", fields: { name: { stringValue: `Task number ${i}` }, done: { boolValue: i % 2 === 0 } } })));
 	expect(objects.length).toBeGreaterThan(500_000);
 	store.body = objects;
-	await answerer.receive(request({ type: "req", id: "all", method: "GET", path: "/api/big", body: null }));
+	await answerer.receive(request({ type: "req", id: "all", method: "GET", path: "/api/big", body: null, zip: "gzip" }));
 	const parts = answers();
 	expect(parts.length).toBeLessThanOrEqual(2);
 	expect(parts.every((m) => m.zip === "gzip")).toBe(true);
 	expect(gunzip(parts)).toBe(objects);
+});
+
+test("a client that doesn't say it unpacks gzip (Roostr Ext before 2.4.1) gets plain parts", async () => {
+	await answerer.receive(request({ type: "req", id: "old", method: "GET", path: "/api/big", body: null }));
+	const parts = answers();
+	expect(parts.some((m) => m.zip !== undefined)).toBe(false);
+	expect(parts.map((m) => m.body).join("")).toBe(BIG_BODY);
 });
 
 test("a path outside the store API is refused without reaching the store", async () => {
@@ -191,7 +198,7 @@ test("another key, another computer, a stale or replayed request: nothing runs, 
 });
 
 test("the store's events reach subscribed clients through one store stream, and stop after their ttl", async () => {
-	await answerer.receive(request({ type: "events", ttl: 120_000 }));
+	await answerer.receive(request({ type: "events", ttl: 120_000, zip: "gzip" }));
 	await answerer.receive(request({ type: "events", ttl: 120_000 }, { client: "client-phone" }));
 	await until(() => answers().some((m) => m.data === '{"type":"hello"}'));
 	expect(store.streams).toBe(1);

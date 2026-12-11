@@ -88,6 +88,8 @@ interface RemoteMessage {
 	path?: unknown;
 	body?: unknown;
 	ttl?: unknown;
+	/** "gzip": the client unpacks gzipped bodies. */
+	zip?: unknown;
 }
 
 export class RemoteAnswerer {
@@ -96,6 +98,8 @@ export class RemoteAnswerer {
 	private readonly seen = new Map<string, number>();
 	/** Event-stream clients: client id → when its subscription ends (ms). */
 	private readonly clients = new Map<string, number>();
+	/** Clients that said they unpack gzip (`zip: "gzip"` on a request or subscription); older ones get plain parts. */
+	private readonly gzipClients = new Set<string>();
 	private stream: AbortController | null = null;
 	private sweep: Timer | undefined;
 
@@ -140,6 +144,7 @@ export class RemoteAnswerer {
 		}
 		// Requests and subscriptions name their computer; `who` alone goes to every one.
 		if (target !== this.deps.machine) return;
+		if (message.zip === "gzip") this.gzipClients.add(client);
 		if (message.type === "req") await this.answer(client, message);
 		else if (message.type === "events") this.subscribe(client, message.ttl);
 	}
@@ -258,7 +263,7 @@ export class RemoteAnswerer {
 
 	/** A message whose `field` (body/data) may need parts; a whole one carries no part fields (nor `eid`). */
 	private async replyParts(client: string, head: Record<string, unknown>, text: string, field = "body"): Promise<void> {
-		if (text.length > REMOTE_ZIP_CHARS) {
+		if (text.length > REMOTE_ZIP_CHARS && this.gzipClients.has(client)) {
 			head = { ...head, zip: "gzip" };
 			text = Buffer.from(Bun.gzipSync(Buffer.from(text))).toString("base64");
 		}

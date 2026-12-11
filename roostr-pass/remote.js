@@ -199,7 +199,7 @@ export function hostRequest(appRequest, id) {
   const { method, path, body } = appRequest;
   if (method !== "GET" && method !== "POST") return null;
   if (typeof path !== "string" || !path.startsWith("/")) return null;
-  return { type: "req", id, method, path, body: body == null ? null : String(body) };
+  return { type: "req", id, method, path, body: body == null ? null : String(body), zip: "gzip" };
 }
 
 /** The app's bridge-res for the host's whole res. */
@@ -289,7 +289,7 @@ export class Bridge {
   }
 
   subscribe() {
-    this.send({ type: "events", ttl: EVENTS_TTL_MS }, this.host.machine);
+    this.send({ type: "events", ttl: EVENTS_TTL_MS, zip: "gzip" }, this.host.machine);
   }
 
   deadline(id, appId) {

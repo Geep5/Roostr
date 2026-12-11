@@ -449,7 +449,7 @@ test("a computer that doesn't answer in 30 s fails the request and says so on th
 test("the app's event stream is subscribed at once and renewed every minute while the panel is open", () => {
 	const { bridge, sent, posted, timers } = bridgeOf();
 	bridge.fromApp({ roostr: "bridge-events-open" });
-	expect(sent).toEqual([{ message: { type: "events", ttl: 120_000 }, machine: "machine-9" }]);
+	expect(sent).toEqual([{ message: { type: "events", ttl: 120_000, zip: "gzip" }, machine: "machine-9" }]);
 	// The app reconnecting its stream asks again, without a second renewal running.
 	bridge.fromApp({ roostr: "bridge-events-open" });
 	timers.advance(120_000);
