@@ -535,3 +535,21 @@ test("the relay pipe subscribes on connect, sends to every relay, waits for a re
 	timers.advance(60_000);
 	expect(FakeSocket.all).toHaveLength(4);
 });
+
+test("a gzipped answer in parts reaches the app unzipped, and in the order answers arrived", async () => {
+	const { bridge, sent, posted } = bridgeOf();
+	bridge.fromApp({ roostr: "bridge-req", id: "big", method: "GET", path: "/api/objects", body: null });
+	bridge.fromApp({ roostr: "bridge-req", id: "small", method: "GET", path: "/api/settings", body: null });
+	const [bigReq, smallReq] = sent.map((s) => s.message);
+	const objects = JSON.stringify(Array.from({ length: 3000 }, (_, i) => ({ id: `o${i}`, name: `Object ${i}` })));
+	const zipped = Buffer.from(Bun.gzipSync(Buffer.from(objects))).toString("base64");
+	const half = Math.ceil(zipped.length / 2);
+	bridge.fromHost({ type: "res", id: bigReq.id, status: 200, zip: "gzip", part: 1, parts: 2, body: zipped.slice(half) });
+	bridge.fromHost({ type: "res", id: bigReq.id, status: 200, zip: "gzip", part: 0, parts: 2, body: zipped.slice(0, half) });
+	bridge.fromHost({ type: "res", id: smallReq.id, status: 200, body: "{}" });
+	for (let i = 0; i < 50 && posted.length < 2; i++) await Bun.sleep(5);
+	expect(posted).toEqual([
+		{ roostr: "bridge-res", id: "big", status: 200, body: objects },
+		{ roostr: "bridge-res", id: "small", status: 200, body: "{}" },
+	]);
+});

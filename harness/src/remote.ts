@@ -31,9 +31,15 @@ import { machineId } from "./roster";
 
 export const REMOTE_KIND = 25081;
 /** A body (or event payload) longer than this goes in parts. */
-export const REMOTE_PART_CHARS = 24_000;
+export const REMOTE_PART_CHARS = 60_000;
+/** A body (or event payload) longer than this goes gzipped, base64 (`zip: "gzip"`): store JSON shrinks about tenfold, so far fewer relay events. */
+export const REMOTE_ZIP_CHARS = 16_000;
 /** NIP-44 takes at most 65 535 bytes of plaintext; a part's whole message stays under this. */
 const NIP44_MAX_BYTES = 65_000;
+/** The relay takes at most 30 events a second per connection (relay/src/nostr.odin MAX_EVENTS_PER_WINDOW): stay under it. */
+export const REMOTE_EVENTS_PER_S = 20;
+/** A refused ("rate-limited") event is sent again after a second, at most this many times. */
+const RATE_RETRIES = 6;
 /** Older (or further ahead) than this: a stale or replayed request, ignored. */
 export const REMOTE_STALE_S = 60;
 const DEFAULT_TTL_MS = 120_000;
@@ -252,6 +258,10 @@ export class RemoteAnswerer {
 
 	/** A message whose `field` (body/data) may need parts; a whole one carries no part fields (nor `eid`). */
 	private async replyParts(client: string, head: Record<string, unknown>, text: string, field = "body"): Promise<void> {
+		if (text.length > REMOTE_ZIP_CHARS) {
+			head = { ...head, zip: "gzip" };
+			text = Buffer.from(Bun.gzipSync(Buffer.from(text))).toString("base64");
+		}
 		const parts = remoteParts(text, (part) => Buffer.byteLength(JSON.stringify({ ...head, part: 0, parts: 1, [field]: part })) <= NIP44_MAX_BYTES);
 		if (parts.length === 1) {
 			const { eid: _eid, ...whole } = head;
@@ -293,6 +303,33 @@ async function reportStart(problem: string): Promise<void> {
 	}
 }
 
+/**
+ * `publish` paced under the relay's per-connection limit: sends take turns at most `perSecond` a
+ * second, and one the relay refuses as rate-limited goes again a second later (RATE_RETRIES times).
+ */
+export function pacedSend(
+	publish: (event: Event) => Promise<unknown>,
+	{ perSecond = REMOTE_EVENTS_PER_S, sleep = (ms: number) => Bun.sleep(ms), now = Date.now }: { perSecond?: number; sleep?: (ms: number) => Promise<unknown>; now?: () => number } = {},
+): (event: Event) => Promise<void> {
+	const gap = 1000 / perSecond;
+	let next = 0;
+	return async (event) => {
+		for (let attempt = 0; ; attempt++) {
+			const at = Math.max(now(), next);
+			next = at + gap;
+			if (at > now()) await sleep(at - now());
+			try {
+				await publish(event);
+				return;
+			} catch (err) {
+				const why = err instanceof AggregateError ? err.errors.map((e) => String(e?.message ?? e)).join("; ") : String(err);
+				if (!/rate-limited/i.test(why) || attempt >= RATE_RETRIES) throw err;
+				next = Math.max(next, now() + 1000);
+			}
+		}
+	};
+}
+
 /** Connect to the account's relays and answer; throws when no relay can be reached. */
 async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 	const machine = await machineId();
@@ -310,9 +347,7 @@ async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 			return (mine && str(mine.fields, "name")) || hostname();
 		},
 		store: (path, init) => apiFetch(`${API}${path}`, init),
-		send: async (event) => {
-			await Promise.any(pool.publish(id.relays, event));
-		},
+		send: pacedSend((event) => Promise.any(pool.publish(id.relays, event))),
 	});
 	pool.subscribeMany(id.relays, answerer.filter(), { onevent: (event) => void answerer.receive(event) });
 	log(`answering for this computer (${machine.slice(0, 8)}) on ${id.relays.join(", ")}`);

@@ -270,11 +270,22 @@ export class Bridge {
       this.timers.clearTimeout(timer);
       this.pending.delete(whole.id);
       this.status("");
-      this.post(bridgeResponse(appId, whole));
+      this.deliver(whole, (m) => bridgeResponse(appId, m));
     } else if (whole.type === "event" && typeof whole.data === "string") {
       this.status("");
-      this.post({ roostr: "bridge-event", data: whole.data });
+      this.deliver(whole, (m) => ({ roostr: "bridge-event", data: m.data }));
     }
+  }
+
+  /** Posts `whole` (unzipped first when the host gzipped it), in arrival order. */
+  deliver(whole, toApp) {
+    if (!whole.zip && !this.unzipping) return this.post(toApp(whole));
+    this.unzipping = (this.unzipping ?? 0) + 1;
+    const field = whole.type === "event" ? "data" : "body";
+    this.order = (this.order ?? Promise.resolve())
+      .then(async () => (whole.zip ? { ...whole, [field]: await unzip(whole[field]) } : whole))
+      .then((m) => this.post(toApp(m)), (err) => whole.type === "res" && this.post({ ...toApp(whole), status: 0, error: `Couldn't unpack the answer: ${err?.message ?? err}`, body: undefined }))
+      .finally(() => this.unzipping--);
   }
 
   subscribe() {
@@ -296,4 +307,11 @@ export class Bridge {
     if (this.renew) this.timers.clearInterval(this.renew);
     this.renew = null;
   }
+}
+
+/** A gzipped, base64 body back to its text (DecompressionStream: Chrome and Bun). */
+export async function unzip(base64) {
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
 }

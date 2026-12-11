@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { finalizeEvent, getPublicKey, nip44, type Event } from "nostr-tools";
-import { REMOTE_KIND, REMOTE_PART_CHARS, RemoteAnswerer } from "./remote";
+import { REMOTE_KIND, REMOTE_PART_CHARS, RemoteAnswerer, pacedSend } from "./remote";
 
 const sk = new Uint8Array(32).fill(1);
 const pk = getPublicKey(sk);
@@ -23,7 +23,13 @@ interface FakeStore {
 	/** Send one payload down every open event stream. */
 	push(data: string): void;
 	stop(): void;
+	/** What /api/big answers (default BIG_BODY). */
+	body?: string;
 }
+
+/** Text gzip can't shrink much (random base64), so it still needs parts. */
+const noise = (chars: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(Math.ceil((chars * 3) / 4)))).toString("base64").slice(0, chars);
+const BIG_BODY = noise(REMOTE_PART_CHARS * 2 + 500);
 
 function fakeStore(): FakeStore {
 	const controllers = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -60,7 +66,7 @@ function fakeStore(): FakeStore {
 					cancel: drop,
 				}), { headers: { "Content-Type": "text/event-stream" } });
 			}
-			if (url.pathname === "/api/big") return new Response("x".repeat(REMOTE_PART_CHARS * 2 + 500));
+			if (url.pathname === "/api/big") return new Response(store.body ?? BIG_BODY);
 			if (url.pathname === "/api/query") return new Response(JSON.stringify({ echo: body }));
 			return new Response("no such object", { status: 404 });
 		},
@@ -129,7 +135,9 @@ test("who is answered with this computer's machine id and name", async () => {
 	expect(sent[0].tags).toEqual([["c", CLIENT]]);
 });
 
-test("a request runs against the store and comes back, a big body in ordered parts", async () => {
+const gunzip = (parts: Array<Record<string, unknown>>, field = "body") => Buffer.from(Bun.gunzipSync(Buffer.from(parts.map((m) => m[field]).join(""), "base64"))).toString();
+
+test("a request runs against the store and comes back; a big body gzipped, in ordered parts", async () => {
 	await answerer.receive(request({ type: "req", id: "q1", method: "POST", path: "/api/query", body: '{"type":"task"}' }));
 	await answerer.receive(request({ type: "req", id: "o1", method: "GET", path: "/api/objects/missing", body: null }));
 	await answerer.receive(request({ type: "req", id: "b1", method: "GET", path: "/api/big", body: null }));
@@ -138,9 +146,21 @@ test("a request runs against the store and comes back, a big body in ordered par
 	const [query, missing, ...big] = answers();
 	expect(query).toEqual({ type: "res", id: "q1", status: 200, body: JSON.stringify({ echo: '{"type":"task"}' }) });
 	expect(missing).toEqual({ type: "res", id: "o1", status: 404, body: "no such object" });
-	expect(big.map((m) => [m.id, m.status, m.part, m.parts])).toEqual([["b1", 200, 0, 3], ["b1", 200, 1, 3], ["b1", 200, 2, 3]]);
+	expect(big.length).toBeGreaterThan(1);
+	expect(big.map((m) => [m.id, m.status, m.zip, m.part, m.parts])).toEqual(big.map((_, i) => ["b1", 200, "gzip", i, big.length]));
 	expect(big.every((m) => (m.body as string).length <= REMOTE_PART_CHARS)).toBe(true);
-	expect(big.map((m) => m.body).join("")).toBe("x".repeat(REMOTE_PART_CHARS * 2 + 500));
+	expect(gunzip(big)).toBe(BIG_BODY);
+});
+
+test("store JSON shrinks under gzip: hundreds of kilobytes of objects go as one or two relay events", async () => {
+	const objects = JSON.stringify(Array.from({ length: 6000 }, (_, i) => ({ id: `obj-${i}`, typeKey: "task", fields: { name: { stringValue: `Task number ${i}` }, done: { boolValue: i % 2 === 0 } } })));
+	expect(objects.length).toBeGreaterThan(500_000);
+	store.body = objects;
+	await answerer.receive(request({ type: "req", id: "all", method: "GET", path: "/api/big", body: null }));
+	const parts = answers();
+	expect(parts.length).toBeLessThanOrEqual(2);
+	expect(parts.every((m) => m.zip === "gzip")).toBe(true);
+	expect(gunzip(parts)).toBe(objects);
 });
 
 test("a path outside the store API is refused without reaching the store", async () => {
@@ -180,14 +200,14 @@ test("the store's events reach subscribed clients through one store stream, and 
 	await until(() => answers().some((m) => m.data === '{"objectId":"note-1"}') && answers("client-phone").some((m) => m.data === '{"objectId":"note-1"}'));
 	expect(answers().find((m) => m.data === '{"objectId":"note-1"}')).toEqual({ type: "event", data: '{"objectId":"note-1"}' });
 
-	const big = `{"objectId":"${"y".repeat(REMOTE_PART_CHARS + 10)}"}`;
+	const big = `{"objectId":"${noise(REMOTE_PART_CHARS + 10)}"}`;
 	store.push(big);
-	await until(() => answers().filter((m) => m.parts === 2).length === 2);
-	const parts = answers().filter((m) => m.parts === 2);
-	expect(parts.map((m) => m.part)).toEqual([0, 1]);
-	expect(parts[0].eid).toBeString();
-	expect(parts[1].eid).toBe(parts[0].eid as string);
-	expect(parts.map((m) => m.data).join("")).toBe(big);
+	const complete = () => answers().find((m) => m.eid !== undefined && answers().filter((p) => p.eid === m.eid).length === m.parts);
+	await until(() => complete() !== undefined);
+	const parts = answers().filter((m) => m.eid === complete()!.eid);
+	expect(parts.map((m) => m.part)).toEqual(parts.map((_, i) => i));
+	expect(parts.every((m) => m.zip === "gzip")).toBe(true);
+	expect(gunzip(parts, "data")).toBe(big);
 
 	// Past the ttl without a renewal: the next payload reaches nobody and the store stream closes.
 	clock += 120_001;
@@ -210,4 +230,25 @@ test("a renewal keeps a client subscribed past its first ttl", async () => {
 	clock += 200;
 	expect(answerer.subscribers()).toEqual([]);
 	await until(() => store.streams === 0);
+});
+
+test("sends are paced under the relay's limit, and one refused as rate-limited goes again", async () => {
+	let clock = 0;
+	const at: number[] = [];
+	let refuse = 2;
+	const send = pacedSend(
+		async () => {
+			if (refuse-- > 0) throw new AggregateError([new Error("rate-limited: too many events")]);
+			at.push(clock);
+		},
+		{ perSecond: 20, now: () => clock, sleep: async (ms) => void (clock += ms) },
+	);
+	for (let i = 0; i < 5; i++) await send({} as Event);
+	expect(at).toHaveLength(5);
+	// Two refusals cost a second each; then one every 50 ms.
+	expect(at[0]).toBeGreaterThanOrEqual(2000);
+	expect(at.slice(1).map((t, i) => t - at[i])).toEqual([50, 50, 50, 50]);
+	// Anything but a rate limit fails at once.
+	const failing = pacedSend(async () => { throw new Error("blocked: not allowed"); }, { now: () => clock, sleep: async (ms) => void (clock += ms) });
+	await expect(failing({} as Event)).rejects.toThrow("blocked");
 });

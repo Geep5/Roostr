@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Roostr Ext",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Roostr in Chrome's side panel; brings Roostr a fresh sign-in from this Chrome when one of its logins is signed out, and lets your Roostr agents use this Chrome.",
   "permissions": [
     "nativeMessaging",
