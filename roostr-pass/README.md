@@ -36,13 +36,21 @@ The popup's header has the side panel's two ways in (sidepanel.js):
 - **Open Roostr**: the whole app, as it opens - also on the icon's right-click menu,
   and ⌥⇧R.
 
-The panel is this computer's own web app, http://127.0.0.1:5190/app (`cd harness && bun
-run service install --web <website repo>`), signed in by itself - Roostr mints a session
-for it through the extension's link (harness/src/pass-browser.ts appPairing) and the
-panel hands it over in the address (`#roostr-pair=`). The panel asks Roostr for the
-site's spaces and Website object over the same link ("website", "website_open"). It
-stays where you are when you switch tabs; Chat about this site again goes to the new
-page's site.
+Both show Roostr from your **host computer** - the one that serves your agents, say
+the Mac Studio - over your relay (remote mode, below), whether or not this computer
+runs Roostr too. The panel stays where you are when you switch tabs; Chat about this
+site again goes to the new page's site.
+
+**Use Roostr on this computer** (on the panel's line, offered while this computer's
+web app answers at http://127.0.0.1:5190/app - `cd harness && bun run service install
+--web <website repo>`) switches the panel to this computer's own Roostr, chat and Open
+Roostr alike, until **Use my host computer** switches it back (kept as `useLocalRoostr`
+in `chrome.storage.local`). There the app opens signed in by itself - Roostr mints a
+session for it through the extension's link (harness/src/pass-browser.ts appPairing)
+and the panel hands it over in the address (`#roostr-pair=`) - and the panel asks this
+computer's Roostr for the site's spaces and Website object over the same link
+("website", "website_open"). Chosen while that web app is off, the panel uses the host
+computer.
 
 **When something else needs you** - an agent in control of this Chrome (Stop), or the
 one-time setup above - the popup shows that too.
@@ -51,15 +59,14 @@ one-time setup above - the popup shows that too.
 "🐓 Roostr" tab group, Chrome's "is being debugged" bar shows on them, and Stop is in
 the popup while one works - and always on the icon's right-click menu.
 
-Everything above needs Roostr (the daemon and harness) on the same computer as
-Chrome. On a computer without it the side panel works in remote mode, chat included.
+The popup's logins and agents using this Chrome need Roostr (the daemon and harness) on
+the same computer as Chrome; the side panel doesn't.
 
-## Remote mode: your Roostr from another computer
+## Remote mode: your Roostr from your host computer
 
-When nothing answers at http://127.0.0.1:5190, the side panel shows Roostr from
-your own computer (the one that serves your agents, say the Mac Studio) instead,
-without copying anything here (remote.js, relay.js; the message contract is in
-their header comments):
+The side panel shows Roostr from your host computer without copying anything here
+(remote.js, relay.js; the message contract is in their header comments), and never asks
+this computer's Roostr for anything:
 
 1. **Paste your account's private key** once (`nsec1…`: `./glon-odin key-export`
    on your Roostr computer, or the app's Settings → Reveal private key), and the

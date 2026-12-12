@@ -11,23 +11,26 @@
 //   the whole app (Open in Roostr). A page that isn't a website opens Roostr.
 // - Open Roostr: the whole web app, as it opens.
 //
-// Local mode: this computer's own web app (http://127.0.0.1:5190/app, served
-// by `bun run service install --web`). It opens signed in: Roostr mints a
-// session for the app's origin through Roostr Ext's link
+// Remote mode, the default (remote.js): the person's host computer - the one
+// serving their agents - over their relay. The panel asks for the account key
+// once, finds the account's computers there, frames https://roostr.space/app
+// in bridge mode and carries the app's requests - and its own ("website",
+// "website_open") - to the chosen computer and its answers back. Nothing in
+// it asks this computer's Roostr.
+//
+// Local mode, only when the person chose it ("Use Roostr on this computer",
+// offered while this computer's web app answers at 127.0.0.1:5190, kept as
+// `useLocalRoostr`; "Use my host computer" goes back): this computer's own web
+// app, served by `bun run service install --web`. It opens signed in: Roostr
+// mints a session for the app's origin through Roostr Ext's link
 // (harness/src/pass-browser.ts appPairing), kept here until it nears its end,
 // and the panel hands it to the app in the address's fragment
-// (`#roostr-pair=`), which the app stores and clears. The panel's own
-// requests ("website", "website_open") go over the same link.
-//
-// No Roostr on this computer (nothing answers at 127.0.0.1:5190): remote mode
-// (remote.js). The panel asks for the account key once, finds the account's
-// computers over its relay, frames https://roostr.space/app in bridge mode and
-// carries the app's requests - and its own - to the chosen computer and its
-// answers back.
+// (`#roostr-pair=`), which the app stores and clears. The panel's own requests
+// go over the same link.
 
 import { appRoute, chatRoute, objectRoute, orderSpaces, pairingUrl, panelView, sessionUsable } from "./app.js";
 import { RelayPipe } from "./relay.js";
-import { Bridge, DEFAULT_RELAYS, HOST_TIMEOUT_MS, LOCAL_APP, addHost, appMessage, appOrigin, identity, newClientId, panelMode, parseKey, parseRelays, pipeFilter, remoteAppAddress, requestTags, seal, unseal } from "./remote.js";
+import { Bridge, DEFAULT_RELAYS, HOST_TIMEOUT_MS, LOCAL_APP, addHost, appMessage, appOrigin, identity, newClientId, offersLocal, panelMode, parseKey, parseRelays, pipeFilter, remoteAppAddress, requestTags, seal, unseal } from "./remote.js";
 
 const APP = LOCAL_APP;
 let frame = document.getElementById("app");
@@ -194,14 +197,40 @@ function trouble(title, err) {
   );
 }
 
+/** Which Roostr the panel shows from now on (remote.js panelMode): kept, and the panel starts again with it. */
+async function useRoostrHere(local) {
+  await chrome.storage.local.set({ useLocalRoostr: local });
+  location.reload();
+}
+
+/** "Use Roostr on this computer", while this computer's web app answers. */
+const localSwitch = () => (localOffered ? el("button", { textContent: "Use Roostr on this computer", className: "plain", title: "This computer's own Roostr instead of your host computer's", onclick: () => void useRoostrHere(true) }) : "");
+
+/** Whether this computer's web app answered when the panel opened (remote mode then offers it). */
+let localOffered = false;
+let opening = false;
+
 async function open() {
-  if (opened) return;
-  const { remoteApp = "" } = await chrome.storage.local.get("remoteApp");
-  if (panelMode(await served(), remoteApp) === "remote") {
-    opened = true;
-    remoteAddress = remoteAppAddress(remoteApp);
-    return remote();
+  if (opened || opening) return;
+  opening = true;
+  try {
+    const [localAnswers, { remoteApp = "", useLocalRoostr = false }] = await Promise.all([served(), chrome.storage.local.get(["remoteApp", "useLocalRoostr"])]);
+    if (panelMode({ localAnswers, useLocal: useLocalRoostr, remoteApp }) === "remote") {
+      opened = true;
+      localOffered = offersLocal({ localAnswers, remoteApp });
+      remoteAddress = remoteAppAddress(remoteApp);
+      return await remote();
+    }
+    await local();
+  } finally {
+    opening = false;
   }
+}
+
+/** Roostr on this computer, as the person chose: signed in through Roostr Ext's link, under a line with the way back. */
+async function local() {
+  bar.replaceChildren(el("span", { textContent: "💻 Roostr on this computer" }), el("span", { className: "status" }), el("button", { textContent: "Use my host computer", className: "plain", onclick: () => void useRoostrHere(false) }));
+  bar.hidden = false;
   let pairing;
   try {
     pairing = await session();
@@ -315,7 +344,7 @@ function setup(relays) {
   };
   message.replaceChildren(
     el("strong", { textContent: "Open your Roostr from this Chrome" }),
-    "No Roostr runs on this computer. Paste your account's private key to reach Roostr on your own computer through your relay. Whoever holds the key is your account: paste it only into your own Chrome.",
+    "Roostr Ext shows Roostr from your host computer - the one serving your agents - through your relay. Paste your account's private key to reach it. Whoever holds the key is your account: paste it only into your own Chrome.",
     el(
       "form",
       { onsubmit: (event) => void submit(event) },
@@ -325,8 +354,9 @@ function setup(relays) {
       el("button", { type: "submit", textContent: "Connect" }),
     ),
     status,
-    el("small", { textContent: "Roostr runs on this computer? Turn on its web app, then open this panel again:" }),
-    el("code", { textContent: SETUP_COMMAND }),
+    ...(localOffered
+      ? [el("small", { textContent: "Or this computer's own Roostr (its web app is on):" }), localSwitch()]
+      : [el("small", { textContent: "This computer runs Roostr itself? Turn on its web app, then open this panel again to use it:" }), el("code", { textContent: SETUP_COMMAND })]),
   );
 }
 
@@ -356,7 +386,7 @@ function pickHost() {
     status.textContent = "Which computer should this panel use?";
     list.replaceChildren(...hosts.map((h, i) => el("button", { textContent: `🖥 ${h.host}`, className: i === 0 ? "" : "secondary", onclick: () => void choose(h) })));
   };
-  message.replaceChildren(el("strong", { textContent: "Your computers" }), status, list, el("button", { textContent: "Forget key", className: "plain", onclick: () => void forgetKey() }));
+  message.replaceChildren(el("strong", { textContent: "Your computers" }), status, list, el("button", { textContent: "Forget key", className: "plain", onclick: () => void forgetKey() }), localSwitch());
   send({ type: "who" });
 }
 
@@ -378,6 +408,7 @@ function linkTo(host) {
     line,
     el("button", { textContent: "Change computer", className: "plain", onclick: () => void chrome.storage.local.remove("remoteHost").then(pickHost) }),
     el("button", { textContent: "Forget key", className: "plain", onclick: () => void forgetKey() }),
+    localSwitch(),
   );
   bar.hidden = false;
 }
@@ -397,7 +428,7 @@ function hostReady(host) {
 }
 
 // A new ask for this window (the popup's Chat about this site or Open Roostr, the icon's menu,
-// ⌥⇧R), and the link coming up (Roostr started, Chrome woke): the panel follows.
+// ⌥⇧R), and - in local mode - the link coming up (Roostr started, Chrome woke): the panel follows.
 chrome.storage.onChanged.addListener((change, area) => {
   if (area !== "session") return;
   if (change.link?.newValue?.connected) void open();

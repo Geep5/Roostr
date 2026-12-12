@@ -32,12 +32,19 @@ export const EVENTS_TTL_MS = 120_000;
 export const PARTS_MAX_AGE_MS = 2 * 60_000;
 
 /**
- * Local mode while this computer's own web app answers, else remote. A `remoteApp` set by hand
- * (chrome.storage.local, for testing bridge mode against a local app) forces remote mode.
+ * Which Roostr the side panel shows: the person's host computer over the relay (remote), unless
+ * they chose Roostr on this computer ("Use Roostr on this computer", `useLocal`) and its web app
+ * answers. A `remoteApp` set by hand (chrome.storage.local, for testing bridge mode against a local
+ * app) forces remote mode.
  */
-export function panelMode(localAnswers, remoteApp = "") {
+export function panelMode({ localAnswers, useLocal = false, remoteApp = "" }) {
   if (remoteApp && appOrigin(remoteApp)) return "remote";
-  return localAnswers ? "local" : "remote";
+  return useLocal && localAnswers ? "local" : "remote";
+}
+
+/** Whether the panel offers "Use Roostr on this computer": in remote mode, while this computer's web app answers (never under a testing override). */
+export function offersLocal({ localAnswers, remoteApp = "" }) {
+  return localAnswers && !(remoteApp && appOrigin(remoteApp));
 }
 
 /** The address the remote panel frames: a valid testing override, else the hosted app. */

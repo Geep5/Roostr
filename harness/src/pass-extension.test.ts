@@ -305,12 +305,20 @@ function fakeTimers() {
 	};
 }
 
-test("the panel uses this computer's Roostr when it answers, else the account's computer through the hosted app", () => {
-	expect(remote.panelMode(true)).toBe("local");
-	expect(remote.panelMode(false)).toBe("remote");
-	// Testing bridge mode against a local app forces remote mode; an address the panel won't talk to doesn't.
-	expect(remote.panelMode(true, "http://127.0.0.1:5190/app#roostr-bridge=1")).toBe("remote");
-	expect(remote.panelMode(true, "https://evil.example/app")).toBe("local");
+test("the panel uses the host computer through the hosted app unless the person chose this computer's Roostr, and it answers", () => {
+	// Remote by default, even while this computer's web app answers (it may even be another account's).
+	expect(remote.panelMode({ localAnswers: true })).toBe("remote");
+	expect(remote.panelMode({ localAnswers: false })).toBe("remote");
+	// "Use Roostr on this computer": local while its web app answers; when it doesn't, the host computer.
+	expect(remote.panelMode({ localAnswers: true, useLocal: true })).toBe("local");
+	expect(remote.panelMode({ localAnswers: false, useLocal: true })).toBe("remote");
+	// The switch is offered only while there is a web app here to switch to.
+	expect(remote.offersLocal({ localAnswers: true })).toBe(true);
+	expect(remote.offersLocal({ localAnswers: false })).toBe(false);
+	// Testing bridge mode against a local app forces remote mode, without the switch; an address the panel won't talk to doesn't.
+	expect(remote.panelMode({ localAnswers: true, useLocal: true, remoteApp: "http://127.0.0.1:5190/app#roostr-bridge=1" })).toBe("remote");
+	expect(remote.offersLocal({ localAnswers: true, remoteApp: "http://127.0.0.1:5190/app#roostr-bridge=1" })).toBe(false);
+	expect(remote.panelMode({ localAnswers: true, useLocal: true, remoteApp: "https://evil.example/app" })).toBe("local");
 	expect(remote.remoteAppAddress("")).toBe("https://roostr.space/app#roostr-bridge=1");
 	expect(remote.remoteAppAddress("https://evil.example/app")).toBe("https://roostr.space/app#roostr-bridge=1");
 	expect(remote.appOrigin(remote.REMOTE_APP)).toBe("https://roostr.space");

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Roostr Ext",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Your Roostr logins at a glance, a chat with your agents about the site you're on, and Roostr in Chrome's side panel.",
   "permissions": [
     "nativeMessaging",
