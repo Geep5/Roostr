@@ -4,11 +4,11 @@
  * keys, new-tab adoption, page.js's reading of elements (roles, labels,
  * secret fields, page text, what counts as clickable, text matching), and,
  * in a real headless Chrome when this computer has one, what page.js lists
- * and clicks on a page of divs with click handlers - and what the toolbar
- * icon does (attention.js): the popup only while a login needs the person
- * or an agent is in control, otherwise Roostr in the side panel - and remote
- * mode (remote.js, relay.js): the panel on a computer without Roostr, carrying
- * the app's requests to the person's serving computer over their relay.
+ * and clicks on a page of divs with click handlers - the popup's board of
+ * every login (attention.js), the side panel's two views and where in the app
+ * each goes (app.js) - and remote mode (remote.js, relay.js): the panel on a
+ * computer without Roostr, carrying the app's requests and its own to the
+ * person's serving computer over their relay.
  */
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -161,23 +161,38 @@ return JSON.stringify({ listed, x, hit: hit.id, out: document.getElementById("ou
 	}
 }, 60_000);
 
-// ── 2.0: Roostr in the side panel; the popup only when something needs you ──
+// ── 2.6: the popup's board of every login; the side panel's chat about the site, or the whole app ──
 
 const login = (id: string, state: string, more: Record<string, string> = {}) => ({ id, name: `Login ${id}`, host: "www.x.com", loginUrl: "https://x.com/login", state, ...more });
+const ids = (list: Array<{ id: string }>) => list.map((l) => l.id);
 
-test("the icon opens the popup while a login waits (its list), for setup or control, else Roostr in the side panel", () => {
-	const fine = { logins: [login("a", "connected"), login("b", "waiting"), login("c", "sent")] };
-	expect(attention.actionMode({ result: fine, controlled: false, stopped: false })).toBe("panel");
-	expect(attention.actionMode({ result: { logins: [...fine.logins, login("d", "sign_in")] }, controlled: false, stopped: false })).toBe("popup");
-	expect(attention.actionMode({ result: { logins: [login("e", "other_account")] }, controlled: false, stopped: false })).toBe("popup");
-	// Not set up yet (the native host): the popup says how.
-	expect(attention.actionMode({ result: { error: "not found", unreachable: true, logins: [] }, controlled: false, stopped: false })).toBe("popup");
-	// An agent in control: Stop is in the popup; stopped: Resume is.
-	expect(attention.actionMode({ result: fine, controlled: true, stopped: false })).toBe("popup");
-	expect(attention.actionMode({ result: fine, controlled: false, stopped: true })).toBe("popup");
-	// Before the first pass: Roostr.
-	expect(attention.actionMode({ result: undefined, controlled: false, stopped: false })).toBe("panel");
-	expect(attention.needingYou({ logins: [login("a", "connected"), login("d", "sign_in"), login("e", "other_account")] }).map((l: { id: string }) => l.id)).toEqual(["d", "e"]);
+test("the popup lists every login with its state: the ones waiting on the person first, longest waiting first, then the rest by name", () => {
+	const result = {
+		logins: [
+			login("q", "connected", { name: "QuickBooks" }),
+			login("m", "sign_in", { name: "Matcherino" }),
+			login("i", "sent", { name: "instagram" }),
+			login("x", "other_account", { name: "X", account: "@roostr" }),
+			login("a", "waiting", { name: "Amazon" }),
+			login("g", "connected", { name: "Gmail" }),
+		],
+	};
+	// x has waited since 1 000, m since 2 000.
+	const since = attention.waitingSince(attention.needingYou(result), attention.waitingSince([result.logins[3]], {}, 1_000), 2_000);
+	expect(ids(attention.board(result, since))).toEqual(["x", "m", "a", "g", "i", "q"]);
+	expect(attention.board(result, since).map(attention.loginStatus)).toEqual([
+		{ button: "Switch" },
+		{ button: "Sign in" },
+		{ pill: "wait", text: "Checking ⏳" },
+		{ pill: "ok", text: "Connected ✅" },
+		{ pill: "wait", text: "Checking ⏳" },
+		{ pill: "ok", text: "Connected ✅" },
+	]);
+	expect(attention.boardSummary(result)).toBe("2 logins need you");
+	expect(attention.boardSummary({ logins: [login("q", "connected"), login("i", "sent")] })).toBe("Nothing needs you · 2 logins");
+	expect(attention.boardSummary({ logins: [] })).toBe("No browser logins yet");
+	expect(attention.board(undefined)).toEqual([]);
+	expect(ids(attention.needingYou({ logins: [login("a", "connected"), login("d", "sign_in"), login("e", "other_account")] }))).toEqual(["d", "e"]);
 });
 
 test("the popup lists waiting logins first in, first out: the one waiting longest first, whatever the list's order", () => {
@@ -226,13 +241,37 @@ test("the panel opens the app with a kept session while it has an hour left, han
 	expect(JSON.parse(decodeURIComponent(url.split("#roostr-pair=")[1]))).toEqual(session);
 });
 
-test("the panel opens the page's Website object in the app; a new site is offered in its login's space, else the last one picked", () => {
-	expect(app.objectUrl("http://127.0.0.1:5190/app", "website-x.com-abc")).toBe("http://127.0.0.1:5190/app/object/website-x.com-abc");
+test("Chat about this site opens the Website object's chat; Open in Roostr the whole app on it - locally signed in, remotely in bridge mode", () => {
+	const local = "http://127.0.0.1:5190/app";
+	expect(app.appRoute(local, app.chatRoute("website-x.com-abc"))).toBe("http://127.0.0.1:5190/app/chat/website-x.com-abc");
+	expect(app.appRoute(local, app.objectRoute("website-x.com-abc"))).toBe("http://127.0.0.1:5190/app/object/website-x.com-abc");
+	expect(app.appRoute(local, "")).toBe(local);
+	// Locally the session rides after the route, in the fragment the app reads before routing.
+	const session = { token: "ab".repeat(32), expiresAt: 2_000_000_000_000, role: "ui" };
+	expect(app.pairingUrl(app.appRoute(local, app.chatRoute("w 1")), session).startsWith("http://127.0.0.1:5190/app/chat/w%201#roostr-pair=")).toBe(true);
+	// Remotely the route goes before bridge mode's fragment, on the hosted app or a testing override.
+	expect(app.appRoute(remote.remoteAppAddress(""), app.chatRoute("website-x.com-abc"))).toBe("https://roostr.space/app/chat/website-x.com-abc#roostr-bridge=1");
+	expect(app.appRoute(remote.remoteAppAddress(""), app.objectRoute("website-x.com-abc"))).toBe("https://roostr.space/app/object/website-x.com-abc#roostr-bridge=1");
+	expect(app.appRoute("http://127.0.0.1:5190/app/#roostr-bridge=1", app.chatRoute("w"))).toBe("http://127.0.0.1:5190/app/chat/w#roostr-bridge=1");
+	expect(app.appRoute(remote.REMOTE_APP, "")).toBe(remote.REMOTE_APP);
+});
+
+test("the panel shows what was asked of its own window - chat unless Open Roostr was - and offers the login's space first, then the last one picked", () => {
+	const ask = app.panelAsk(7, "app", 1_000);
+	expect(ask).toEqual({ windowId: 7, view: "app", at: 1_000 });
+	expect(app.panelView(ask, 7)).toBe("app");
+	expect(app.panelView(app.panelAsk(7, "chat", 2_000), 7)).toBe("chat");
+	// Another window's ask, nothing asked yet, or something unknown: the chat, the panel's main view.
+	expect(app.panelView(ask, 8)).toBe("chat");
+	expect(app.panelView(null, 7)).toBe("chat");
+	expect(app.panelView({ windowId: 7, view: "settings", at: 3 }, 7)).toBe("chat");
+
 	const spaces = [{ id: "a", name: "Farwell Castle" }, { id: "b", name: "Matcherino" }, { id: "c", name: "Vindicci" }];
-	const ids = (list: Array<{ id: string }>) => list.map((s) => s.id);
-	expect(ids(app.orderSpaces(spaces, "c", "b"))).toEqual(["c", "a", "b"]);
+	expect(ids(app.orderSpaces(spaces, "c", "b"))).toEqual(["c", "b", "a"]);
 	expect(ids(app.orderSpaces(spaces, "", "b"))).toEqual(["b", "a", "c"]);
-	// A remembered space that's gone, or nothing to go on: Roostr's own order.
+	expect(ids(app.orderSpaces(spaces, "b", "b"))).toEqual(["b", "a", "c"]);
+	expect(ids(app.orderSpaces(spaces, "gone", "c"))).toEqual(["c", "a", "b"]);
+	// Nothing to go on: Roostr's own order.
 	expect(ids(app.orderSpaces(spaces, "", "gone"))).toEqual(["a", "b", "c"]);
 	expect(ids(app.orderSpaces(spaces, "", ""))).toEqual(["a", "b", "c"]);
 });
@@ -446,6 +485,36 @@ test("a computer that doesn't answer in 30 s fails the request and says so on th
 	bridge.fromHost({ type: "res", id, status: 200, part: 1, parts: 2, body: "B" });
 	expect(posted.at(-1)).toEqual({ roostr: "bridge-res", id: "app-2", status: 200, body: "AB" });
 	expect(status.at(-1)).toBe("");
+	expect(timers.pending()).toBe(0);
+});
+
+test("remotely, the panel asks the chosen computer for the site's spaces and Website object, and hears back - or why not", async () => {
+	const { bridge, sent, posted, status, timers } = bridgeOf();
+	const spaces = bridge.ask("website", { url: "https://matcherino.com/t/1" });
+	const opened = bridge.ask("website_open", { url: "https://matcherino.com/t/1", space: "space-b" });
+	expect(sent.map((s) => s.machine)).toEqual(["machine-9", "machine-9"]);
+	const [first, second] = sent.map((s) => s.message);
+	expect(first).toMatchObject({ type: "panel", method: "website", params: { url: "https://matcherino.com/t/1" } });
+	expect(second).toMatchObject({ type: "panel", method: "website_open", params: { url: "https://matcherino.com/t/1", space: "space-b" } });
+	expect(first.id).not.toBe(second.id);
+
+	const answer = { site: "matcherino.com", spaces: [{ id: "space-b", name: "Matcherino", website: "" }], suggested: "space-b" };
+	bridge.fromHost({ type: "res", id: first.id, status: 200, body: JSON.stringify(answer) });
+	bridge.fromHost({ type: "res", id: second.id, status: 0, error: "That space isn't one of yours." });
+	expect(await spaces).toEqual(answer);
+	await expect(opened).rejects.toThrow("That space isn't one of yours.");
+	// The panel's own answers never reach the app.
+	expect(posted).toEqual([]);
+
+	// A computer that doesn't answer: the ask fails after 30 s, and the panel says so.
+	const silent = bridge.ask("website", { url: "https://x.com/" });
+	timers.advance(30_000);
+	await expect(silent).rejects.toThrow("Mac Studio unreachable: no answer in 30 s.");
+	expect(status.at(-1)).toContain("Mac Studio isn't answering");
+	// The panel moving to another computer (or closing) ends what it still waited for.
+	const left = bridge.ask("website", { url: "https://x.com/" });
+	bridge.close();
+	await expect(left).rejects.toThrow("stopped waiting");
 	expect(timers.pending()).toBe(0);
 });
 

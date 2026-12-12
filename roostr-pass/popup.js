@@ -1,12 +1,15 @@
 import { controlLine } from "./control.js";
-import { needingYou, oldestFirst, turnedDownNote } from "./attention.js";
+import { board, boardSummary, loginStatus, turnedDownNote } from "./attention.js";
+import { panelAsk } from "./app.js";
 
-// The popup, shown only while something needs the person (attention.js
-// actionMode): the logins waiting for them to sign in, the one waiting longest
-// first - a click on one opens its login page (its site's open tab, else a new
-// one) - an agent's control of this Chrome with Stop, or the one-time setup;
-// and Open Roostr. The rest of the time the toolbar icon opens Roostr in the
-// side panel.
+// The popup, the toolbar icon's click: a board of every browser login Roostr
+// Ext handles - Connected ✅, Checking ⏳, or Sign in / Switch (its login page:
+// its site's open tab, else a new one) - the ones waiting on the person first,
+// the one waiting longest first, then the rest by name; an agent's control of
+// this Chrome with Stop (or Resume); the one-time setup while Roostr isn't
+// connected; and the side panel's two ways in: Chat about this site (the page's
+// Website object's chat, after asking which space) and Open Roostr (the whole
+// app).
 
 const out = document.getElementById("out");
 const summary = document.getElementById("summary");
@@ -21,22 +24,11 @@ function el(tag, attrs = {}, ...children) {
 const site = (login) => login.host.replace(/^www\./, "");
 /** Its login page, through the service worker (which reuses the site's open tab); the popup closes. */
 const goTo = (login) => chrome.runtime.sendMessage({ type: "login", id: login.id }).then(() => window.close());
-const signIn = (login, label = "Sign in") =>
-  el("button", {
-    textContent: label,
-    onclick: (event) => {
-      event.stopPropagation();
-      void goTo(login);
-    },
-  });
 
-/** Per state: the button, and the line under the name. */
-const STATES = {
-  sign_in: { side: (login) => signIn(login), note: (login) => `Signed out - sign in to ${site(login)} here.` },
-  other_account: {
-    side: (login) => signIn(login, "Switch"),
-    note: (login) => `Chrome is signed in to a different ${site(login)} account${login.account ? ` - sign in as ${login.account}` : ""}.`,
-  },
+/** The line under a login waiting on the person: what it needs. */
+const NOTES = {
+  sign_in: (login) => `Signed out - sign in to ${site(login)} here.`,
+  other_account: (login) => `Chrome is signed in to a different ${site(login)} account${login.account ? ` - sign in as ${login.account}` : ""}.`,
 };
 
 /** The site's icon as Chrome keeps it (`favicon` permission: Chrome's cache, no network). */
@@ -48,20 +40,30 @@ function tile(login) {
 }
 
 function row(login) {
-  const state = STATES[login.state];
-  const note = login.problem ? turnedDownNote(login) : state.note(login);
+  const status = loginStatus(login);
+  const needs = !!status.button;
+  const side = needs
+    ? el("button", {
+        textContent: status.button,
+        onclick: (event) => {
+          event.stopPropagation();
+          void goTo(login);
+        },
+      })
+    : el("span", { className: `pill ${status.pill}`, textContent: status.text });
+  const note = needs ? (login.problem ? turnedDownNote(login) : NOTES[login.state](login)) : "";
   return el(
     "div",
-    { className: "login needs", title: `Open ${site(login)}'s login page`, onclick: () => void goTo(login) },
+    needs ? { className: "login needs", title: `Open ${site(login)}'s login page`, onclick: () => void goTo(login) } : { className: "login" },
     tile(login),
     el(
       "div",
       { className: "text" },
       el("div", { className: "name", textContent: login.name, title: login.name }),
       el("div", { className: "sub", textContent: login.account || site(login) }),
-      el("div", { className: login.problem ? "note problem" : "note", textContent: note }),
+      note ? el("div", { className: login.problem ? "note problem" : "note", textContent: note }) : null,
     ),
-    state.side(login),
+    side,
   );
 }
 
@@ -88,19 +90,20 @@ function unreachable(result) {
 
 async function render(result) {
   if (result.error) return unreachable(result);
-  const needing = needingYou(result);
-  if (needing.length === 0) {
-    summary.textContent = "Nothing needs you";
-    out.replaceChildren();
-    return;
-  }
-  summary.textContent = `${needing.length} login${needing.length === 1 ? " needs" : "s need"} you`;
-  summary.className = "attention";
   const { since = {} } = await chrome.storage.session.get("since");
-  out.replaceChildren(...oldestFirst(needing, since).map(row));
+  const logins = board(result, since);
+  summary.textContent = boardSummary(result);
+  summary.className = logins.some((l) => loginStatus(l).button) ? "attention" : "";
+  out.replaceChildren(...(logins.length > 0 ? logins.map(row) : [el("div", { className: "message", textContent: "Roostr's logins show here once a space has one: a Credential with a browser sign-in." })]));
 }
 
-chrome.runtime.sendMessage({ type: "pass" }).then(render, (err) => render({ error: String(err?.message ?? err), logins: [] }));
+// The last pass at once, then a fresh one (shown after it, never under it).
+const { last } = await chrome.storage.session.get("last");
+const shown = last && !last.error ? render(last) : Promise.resolve();
+chrome.runtime.sendMessage({ type: "pass" }).then(
+  (result) => shown.then(() => render(result)),
+  (err) => shown.then(() => render({ error: String(err?.message ?? err), logins: [] })),
+);
 
 // Who controls this Chrome: "Controlled by <agent>" with Stop, or Stopped with Resume.
 const control = document.getElementById("control");
@@ -118,10 +121,13 @@ async function renderControl() {
 void renderControl();
 chrome.storage.onChanged.addListener(() => void renderControl());
 
-// Open Roostr: Chrome's side panel (sidepanel.html), in this window. The window is known before
-// the click: Chrome opens a side panel only straight from the person's click.
-const openButton = document.getElementById("roostr");
+// The side panel, in this window, showing what was asked (app.js panelAsk). The window is known
+// before the click: Chrome opens a side panel only straight from the person's click, so nothing is
+// awaited before the open.
 const windowId = (await chrome.windows.getCurrent()).id;
-openButton.onclick = () => {
+const openPanel = (view) => {
+  void chrome.storage.session.set({ panelAsk: panelAsk(windowId, view) });
   void chrome.sidePanel.open({ windowId }).then(() => window.close());
 };
+document.getElementById("chat").onclick = () => openPanel("chat");
+document.getElementById("roostr").onclick = () => openPanel("app");

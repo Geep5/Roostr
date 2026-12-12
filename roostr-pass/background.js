@@ -2,16 +2,17 @@
 // every minute while it is open, and a few seconds after a watched site's
 // signed-in cookie changes (the person just signed in). While a login waits
 // on the person the badge counts them, a chime sounds and a notification says
-// which (again every 10 minutes while any still waits), and a click on the
-// toolbar icon opens a popup listing them, the one waiting longest first - a
-// click on one opens its login page; otherwise the icon opens Roostr itself in
-// the side panel (sidepanel.js) - which is also always on the icon's
-// right-click menu and ⌥⇧R. It also keeps the link agents use this Chrome
-// through (control.js) open.
+// which (again every 10 minutes while any still waits). A click on the
+// toolbar icon always opens the popup (popup.js): every login and what it
+// needs, and the side panel's two ways in - Chat about this site and Open
+// Roostr (sidepanel.js). Open Roostr is also on the icon's right-click menu
+// and ⌥⇧R. It also keeps the link agents use this Chrome through
+// (control.js) open.
 
-import { actionMode, loginOfNotification, needingYou, notificationFor, remindDue, waitingSince } from "./attention.js";
+import { loginOfNotification, needingYou, notificationFor, remindDue, waitingSince } from "./attention.js";
+import { panelAsk } from "./app.js";
 import { runPass, siteOf, waitingOnYou } from "./pass.js";
-import { IDLE_MS, adoptTab, controlState, debuggerDetached, ensureLink, idleCheck, linkRequest, resumeControl, stopControl } from "./control.js";
+import { adoptTab, controlState, debuggerDetached, ensureLink, idleCheck, linkRequest, resumeControl, stopControl } from "./control.js";
 
 const ALARM = "roostr-pass";
 
@@ -46,16 +47,11 @@ async function remind(waiting) {
   }
 }
 
-/** The toolbar icon: the popup while something needs the person, else Roostr in the side panel. */
-async function refreshAction() {
-  const [{ last }, state] = await Promise.all([chrome.storage.session.get("last"), controlState()]);
-  const controlled = !!state.controller && Date.now() - state.controller.at < IDLE_MS;
-  const mode = actionMode({ result: last, controlled, stopped: state.stopped });
-  await chrome.action.setPopup({ popup: mode === "popup" ? "popup.html" : "" });
-  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: mode === "panel" }).catch(() => {});
-  // Stop and Resume are on the icon's menu too, whatever its click does.
-  await chrome.contextMenus.update("roostr-stop", { visible: !state.stopped }).catch(() => {});
-  await chrome.contextMenus.update("roostr-resume", { visible: state.stopped }).catch(() => {});
+/** Stop and Resume on the icon's menu, whichever applies. */
+async function refreshMenu() {
+  const { stopped } = await controlState();
+  await chrome.contextMenus.update("roostr-stop", { visible: !stopped }).catch(() => {});
+  await chrome.contextMenus.update("roostr-resume", { visible: stopped }).catch(() => {});
 }
 
 /** Take the person to the login `id`'s page: its site's open tab if there is one, else a new tab. */
@@ -73,8 +69,9 @@ async function goToLogin(id) {
   }
 }
 
-/** Roostr in the side panel of `windowId` (a click, a menu item or the shortcut is the user gesture it needs). */
+/** The whole of Roostr in the side panel of `windowId` (a menu item or the shortcut is the user gesture it needs). */
 function openRoostr(windowId) {
+  void chrome.storage.session.set({ panelAsk: panelAsk(windowId, "app") });
   void chrome.sidePanel.open({ windowId }).catch((err) => console.warn("Roostr Ext side panel:", err));
 }
 
@@ -98,7 +95,7 @@ async function pass() {
       await chrome.action.setBadgeBackgroundColor({ color: result.error ? "#888888" : "#d97706" });
       await chrome.action.setBadgeText({ text: result.error ? "!" : count > 0 ? String(count) : "" });
       await remind(result.error ? [] : needingYou(result));
-      await refreshAction();
+      await refreshMenu();
       return result;
     } finally {
       running = null;
@@ -109,11 +106,14 @@ async function pass() {
 
 function setUp() {
   chrome.alarms.create(ALARM, { periodInMinutes: 1 });
+  // The icon opens the popup, whatever 2.5 and earlier set (the side panel on a click while nothing waited).
+  void chrome.action.setPopup({ popup: "popup.html" });
+  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "roostr-open", title: "Open Roostr", contexts: ["action"] });
     chrome.contextMenus.create({ id: "roostr-stop", title: "Stop agents using this Chrome", contexts: ["action"] });
     chrome.contextMenus.create({ id: "roostr-resume", title: "Let agents use this Chrome again", contexts: ["action"], visible: false });
-    void refreshAction();
+    void refreshMenu();
   });
   void pass();
 }
@@ -156,14 +156,14 @@ chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
   if (menuItemId === "roostr-resume") void resumeControl();
 });
 
-// ⌥⇧R: Roostr in the side panel, whatever the icon's click does.
+// ⌥⇧R: the whole of Roostr in the side panel.
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "open-roostr" && tab?.windowId !== undefined) openRoostr(tab.windowId);
 });
 
-// An agent taking or leaving control, Stop and Resume: the icon follows.
+// Stop and Resume: the icon's menu follows.
 chrome.storage.onChanged.addListener((change) => {
-  if (change.controller || change.stopped) void refreshAction();
+  if (change.stopped) void refreshMenu();
 });
 
 chrome.debugger.onDetach.addListener((source, reason) => void debuggerDetached(source, reason));

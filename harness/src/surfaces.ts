@@ -26,6 +26,7 @@ import { addConvBlock, convBlocks, convKey, HUMAN_THREAD, isHuman, parseConvKey,
 import { messageFiles } from "./attachments";
 import { bareEmoji, isReaction, REACTION_AGENT_KEY, REACTION_EMOJI_KEY, REACTION_TYPE, reactionLine, reactionRemoved, reactionSuperseded } from "./reactions";
 import { defaultSpaceId } from "./spacemap";
+import { WEBSITE_TYPE } from "./websites";
 
 // ── Marks ─────────────────────────────────────────────────────────
 
@@ -166,6 +167,43 @@ export async function answersGuestQuestion(msgs: ChatRow[], at: number, agentId:
 }
 
 /**
+ * The space's own agent among `ofSpace` (the agents addressable there): the
+ * one with the fixed id `space-agent-<space>`, else - a space whose own agent
+ * predates the fixed id - the one named "<Space name> Space". "" when the
+ * space has neither.
+ */
+async function spaceAgentOf(space: string, roster: Placed[], ofSpace: string[]): Promise<string> {
+	const fixed = `space-agent-${space}`;
+	if (ofSpace.includes(fixed)) return fixed;
+	const spaceName = str((await fetchObject(space).catch(() => null))?.fields ?? {}, "name");
+	if (!spaceName) return "";
+	return roster.find((a) => ofSpace.includes(a.id) && str(a.fields, "name") === `${spaceName} Space`)?.id ?? "";
+}
+
+/**
+ * Who answers a person's message on a 🌐 Website object that addresses no
+ * agent - Roostr Ext's "Chat about this site", where a person asks about the
+ * page without tagging anyone: the Website's own agent (its Agent property),
+ * else the space's own agent, as the Finder hands a page off (RoostrWebsite
+ * finder.rs hand_off_agent). "" for any other object, a reaction, an
+ * ingested copy, a message that tags or @-mentions an agent of the space
+ * (that agent answers it), and any agent's post: an agent's untagged
+ * message waking another could set two agents answering each other forever.
+ */
+export async function websiteAgentFor(obj: ObjectJSON, meta: Record<string, string>): Promise<string> {
+	const author = meta["author"] ?? "";
+	if (obj.typeKey !== WEBSITE_TYPE || isReaction(meta) || meta["origin"] || messageTags(meta).length > 0 || !author || isAgentAuthor(author)) return "";
+	const [dflt, roster] = await Promise.all([defaultSpaceId(), queryAll({ type: "agent" })]);
+	// Fixed-id agents (`space-agent-<space>`) are not uuids: the roster knows them.
+	if (roster.some((a) => a.id === author)) return "";
+	const ofSpace = addressableAgents(obj, roster, dflt);
+	const text = meta["text"] ?? "";
+	if (roster.some((a) => ofSpace.includes(a.id) && mentions(text, str(a.fields, "name")))) return "";
+	const own = guestAgents(obj.fields).find((id) => ofSpace.includes(id));
+	return own ?? spaceAgentOf(spaceOfObject(obj, dflt), roster, ofSpace);
+}
+
+/**
  * Unhandled user messages in a conversation, oldest first. Origin-tagged
  * copies (already ingested from another surface) never count. Seeding rules
  * per the bridge's seed_mark.
@@ -176,7 +214,10 @@ export async function answersGuestQuestion(msgs: ChatRow[], at: number, agentId:
  * tags its agent without "@Name" in the words) - plus an agent's answer to
  * a question it asked (answersGuestQuestion), and a reaction it is the one
  * to act on (`reactionWake`; its text is the reaction's context). On every
- * object, the agent's own page included: nothing else wakes an agent.
+ * object, the agent's own page included, nothing else wakes an agent - but
+ * one: on a 🌐 Website, a person's message that addresses no agent is the
+ * Website's agent's, else the space agent's (`websiteAgentFor`; Roostr
+ * Ext's "Chat about this site").
  */
 export async function pendingMessages(obj: ObjectJSON, ref: ConvRef, agentId: string, addressedAs: string): Promise<PendingMessage[]> {
 	if (!isHuman(ref)) return [];
@@ -227,8 +268,8 @@ export async function pendingMessages(obj: ObjectJSON, ref: ConvRef, agentId: st
 			continue;
 		}
 		const text = meta["text"] ?? "";
-		// An agent answers what is addressed to it, whoever wrote it.
-		if (!messageTags(meta).includes(agentId) && !mentions(text, addressedAs) && !(await answersGuestQuestion(msgs, at, agentId))) continue;
+		// An agent answers what is addressed to it, whoever wrote it - and, on a Website, a person's untagged message.
+		if (!messageTags(meta).includes(agentId) && !mentions(text, addressedAs) && !(await answersGuestQuestion(msgs, at, agentId)) && (await websiteAgentFor(obj, meta)) !== agentId) continue;
 		pending.push({ blockId: id, author, text, files: messageFiles(meta), ...(meta["context"] ? { context: meta["context"] } : {}) });
 	}
 
@@ -251,7 +292,7 @@ export interface ReactionWake {
  *  1. the agent of the space's Reaction for that emoji;
  *  2. the agent that wrote the message reacted to;
  *  3. the agent that runs the object's Repeat;
- *  4. the space's own "<Space> Space" agent.
+ *  4. the space's own agent (`spaceAgentOf`).
  * Null for a removed reaction, or when the space has none of them.
  */
 export async function reactionWake(obj: ObjectJSON, msgs: ChatRow[], at: number): Promise<ReactionWake | null> {
@@ -275,14 +316,8 @@ export async function reactionWake(obj: ObjectJSON, msgs: ChatRow[], at: number)
 		targetAuthor,
 		// Who runs the Repeat: the one its editor picked, else the first on the guest list (schedule.ts ownerOf).
 		...(obj.fields["repeat"] ? [...guestAgents({ agent: obj.fields["assignee"] }), ...guestAgents(obj.fields)] : []),
-		`space-agent-${space}`,
 	];
-	let agentId = candidates.find(inSpace);
-	if (!agentId) {
-		// A space whose own agent predates the fixed id: the one by its name.
-		const spaceName = str((await fetchObject(space).catch(() => null))?.fields ?? {}, "name");
-		if (spaceName) agentId = roster.find((a) => inSpace(a.id) && str(a.fields, "name") === `${spaceName} Space`)?.id;
-	}
+	const agentId = candidates.find(inSpace) ?? (await spaceAgentOf(space, roster, ofSpace));
 	if (!agentId) return null;
 
 	const nameOf = (id: string): string => (id === agentId ? "you" : str(roster.find((a) => a.id === id)?.fields ?? {}, "name") || (isAgentAuthor(id) ? "an agent" : "user"));

@@ -46,7 +46,7 @@ import { ensureBuiltinTools, ensureBuiltinToolsEverywhere } from "./tool-objects
 import { migrateCapabilities } from "./migrate-capabilities";
 import { runBootSteps } from "./boot";
 import { startDiscordManager } from "./discord";
-import { addressableAgents, answersGuestQuestion, chatBlocks, frameMessage, ingestIntoChat, ingestedOriginBlocks, mentions, messageTags, pendingMessages, reactionWake, setMark, spaceOfObject } from "./surfaces";
+import { addressableAgents, answersGuestQuestion, chatBlocks, frameMessage, ingestIntoChat, ingestedOriginBlocks, mentions, messageTags, pendingMessages, reactionWake, setMark, spaceOfObject, websiteAgentFor } from "./surfaces";
 import { isReaction } from "./reactions";
 import { fileNames } from "./attachments";
 import { defaultSpaceId } from "./spacemap";
@@ -903,7 +903,9 @@ async function serve(): Promise<void> {
 		// ── One conversation per object (`__discussion__`). Humans and agents
 		// post there; an @-mention of any agent of the space is the wake
 		// signal for that agent, and an emoji reaction wakes the one agent
-		// that acts on it. A post with no tag wakes nobody; the reply
+		// that acts on it. A post with no tag wakes nobody - except a
+		// person's on a 🌐 Website, which wakes the Website's agent, else the
+		// space agent (Roostr Ext's "Chat about this site"); the reply
 		// lands in the same thread. Exchanges are only for explicit
 		// group/agent-to-agent asks. ──
 		if (externallyAnswered(obj)) return;
@@ -920,7 +922,9 @@ async function serve(): Promise<void> {
 	/**
 	 * Wake every agent of the space the newest discussion message @-mentions
 	 * or tags (meta `tags`), or answers (an agent replying to that agent's question); or, when it is
-	 * a reaction, the one agent that acts on it (`reactionWake`). The woken
+	 * a reaction, the one agent that acts on it (`reactionWake`); or, when it
+	 * is a person's untagged message on a 🌐 Website, the Website's agent, else
+	 * the space agent (`websiteAgentFor`). The woken
 	 * agent's own pendingMessages decides again, so a reaction it already
 	 * took (marked, or copied into its transcript) never runs twice.
 	 */
@@ -948,6 +952,11 @@ async function serve(): Promise<void> {
 			const s2 = await adoptForObject(obj, aid);
 			if (s2) void drive(s2, humanRef(obj.id));
 		}
+		// Roostr Ext's "Chat about this site": nobody addressed, so the Website's agent, else the space agent.
+		// adoptForObject runs it only where this computer runs it.
+		const fallback = await websiteAgentFor(obj, newest);
+		const s3 = fallback ? await adoptForObject(obj, fallback) : null;
+		if (s3) void drive(s3, humanRef(obj.id));
 	}
 
 	startAuthServer(agents);

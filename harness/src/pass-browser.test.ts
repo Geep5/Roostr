@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { toolImage } from "./attachments";
 import { browserAct, browserStatus, formatSnapshot, linkClosed, linkMessage, linkOpened, mintTicket, setBrowserEnv, takeTicket, target, type BrowserLink, type PageSnapshot } from "./pass-browser";
 import { dispatchTool, missingToolsNote, toolDefs, type Toolset } from "./tools";
+import { websiteRequest } from "./websites";
 
 const EXT = "chrome-extension://mppacfnffdogfbiahihmkicpjallohhp";
 const turn = { agentId: "agent-1", surface: "obj-1", space: "space-1" };
@@ -18,7 +19,7 @@ const stored: Array<{ name: string; bytes: number; space: string }> = [];
 const FILE = "3f2b6c1e-8a1d-4c55-9b0e-2d7f9a6e4c11";
 let served = true;
 const minted: string[] = [];
-const websiteCalls: string[][] = [];
+const websiteCalls: Array<[string, Record<string, unknown>]> = [];
 
 let root = "";
 let previousRoot: string | undefined;
@@ -47,13 +48,11 @@ beforeEach(async () => {
 			minted.push(origin);
 			return { token: "a".repeat(64), expiresAt: 2_000_000_000_000, role: "ui" };
 		},
-		website: async (url) => {
-			websiteCalls.push(["website", url]);
-			return url.includes("matcherino.com") ? { id: "web-1", site: "matcherino.com" } : { site: "example.com", spaces: [{ id: "s1", name: "Matcherino" }], suggested: "" };
-		},
-		createWebsite: async (url, space) => {
-			websiteCalls.push(["create", url, space]);
-			return { id: "web-2", site: "example.com" };
+		websiteRequest: async (method, params) => {
+			// Anything else goes to the real one, which refuses it before touching the store.
+			if (method !== "website" && method !== "website_open") return websiteRequest(method, params);
+			websiteCalls.push([method, params]);
+			return method === "website" ? { site: "matcherino.com", spaces: [{ id: "s1", name: "Matcherino", website: "web-1" }], suggested: "s1" } : { id: "web-2", site: "matcherino.com", space: "s2" };
 		},
 	});
 });
@@ -272,15 +271,18 @@ test("the side panel opens this computer's web app with a session minted for its
 	expect(minted).toEqual(["http://127.0.0.1:5190"]);
 });
 
-test("the side panel asks for the page's Website object, and makes one in the space the person picked", async () => {
+test("the side panel asks which spaces the page's site can be chatted about in, then opens its Website object in the one picked", async () => {
 	const sent: string[] = [];
 	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
 	linkOpened(link);
 	current = link;
-	expect(await request(link, sent, "website", { url: "https://www.matcherino.com/t/1" })).toMatchObject({ ok: true, value: { id: "web-1", site: "matcherino.com" } });
+	expect(await request(link, sent, "website", { url: "https://www.matcherino.com/t/1" })).toMatchObject({ ok: true, value: { site: "matcherino.com", spaces: [{ id: "s1", website: "web-1" }], suggested: "s1" } });
 	sent.length = 0;
-	expect(await request(link, sent, "website_create", { url: "https://example.com/a", space: "s1" })).toMatchObject({ ok: true, value: { id: "web-2" } });
-	expect(websiteCalls).toEqual([["website", "https://www.matcherino.com/t/1"], ["create", "https://example.com/a", "s1"]]);
+	expect(await request(link, sent, "website_open", { url: "https://www.matcherino.com/t/1", space: "s2" })).toMatchObject({ ok: true, value: { id: "web-2", space: "s2" } });
+	expect(websiteCalls).toEqual([
+		["website", { url: "https://www.matcherino.com/t/1" }],
+		["website_open", { url: "https://www.matcherino.com/t/1", space: "s2" }],
+	]);
 });
 
 test("with the web app off, the panel is told how to turn it on - and no session is minted", async () => {
@@ -300,7 +302,7 @@ test("the side panel's old chat requests are gone, and a link that isn't the ope
 	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
 	linkOpened(link);
 	current = link;
-	for (const old of ["spaces", "agents", "open", "post", "me", "file"]) {
+	for (const old of ["spaces", "agents", "open", "post", "me", "file", "website_create"]) {
 		sent.length = 0;
 		expect(await request(link, sent, old)).toMatchObject({ ok: false, error: `unknown request "${old}"` });
 	}

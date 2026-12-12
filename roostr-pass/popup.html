@@ -204,6 +204,16 @@
       header > div {
         flex: 1;
       }
+      /* The side panel's two ways in, under the header. */
+      .actions {
+        display: flex;
+        gap: 8px;
+        padding: 10px 16px 4px;
+      }
+      .actions button {
+        flex: 1;
+        padding: 7px 10px;
+      }
     </style>
   </head>
   <body>
@@ -213,8 +223,11 @@
         <h1>Roostr Ext</h1>
         <div id="summary">Checking…</div>
       </div>
-      <button id="roostr" title="Roostr in Chrome's side panel">Open Roostr</button>
     </header>
+    <div class="actions">
+      <button id="chat" title="This page's site: pick a space, then chat with its agents in the side panel (a page that isn't a website opens Roostr)">Chat about this site</button>
+      <button id="roostr" class="quiet" title="The whole Roostr app in Chrome's side panel">Open Roostr</button>
+    </div>
     <div id="control"></div>
     <div id="out"></div>
     <script type="module" src="popup.js"></script>

@@ -9,7 +9,9 @@
 // App ↔ panel (postMessage): bridge-hello → bridge-ready, bridge-req →
 // bridge-res, bridge-events-open → bridge-event. Panel ↔ host (kind 25081,
 // NIP-44 to the account itself, `c` = this extension, `m` = the host): who →
-// here, req → res, events → event; bodies over 24 000 chars come in parts.
+// here, req → res, panel → res (the panel's own requests: the page's Website
+// object, harness/src/websites.ts), events → event; bodies over 24 000 chars
+// come in parts.
 
 import { finalizeEvent, getPublicKey, nip19, nip44, verifyEvent } from "./vendor/nostr.js";
 
@@ -209,15 +211,11 @@ export function bridgeResponse(appId, res) {
   return { roostr: "bridge-res", id: appId, status, body: String(res.body ?? "") };
 }
 
-/** The app's answer when the host doesn't reply in time. */
-export function unreachable(appId, hostName) {
-  return { roostr: "bridge-res", id: appId, status: 0, error: `${hostName} unreachable: no answer in ${HOST_TIMEOUT_MS / 1000} s.` };
-}
-
 /**
- * The panel as the app's daemon: forwards the app's requests to the chosen host and its answers back.
- * `send(message, machine)` puts a message on the pipe, `post(message)` hands one to the app,
- * `status(text)` sets the panel's status line ("" when all is well).
+ * The panel as the app's daemon: forwards the app's requests to the chosen host and its answers back,
+ * and asks the host the panel's own questions (`ask`). `send(message, machine)` puts a message on the
+ * pipe, `post(message)` hands one to the app, `status(text)` sets the panel's status line ("" when
+ * all is well).
  */
 export class Bridge {
   constructor({ host, send, post, status = () => {}, timers = globalThis, now = Date.now }) {
@@ -229,7 +227,7 @@ export class Bridge {
     this.parts = new Parts(now);
     this.prefix = newClientId().slice(0, 8);
     this.next = 0;
-    /** Host request id → { appId, timer }. */
+    /** Host request id → { timer, answer(whole res), fail(error text), panel: the panel's own }. */
     this.pending = new Map();
     this.renew = null;
   }
@@ -244,7 +242,10 @@ export class Bridge {
         const id = `${this.prefix}-${++this.next}`;
         const req = hostRequest(message, id);
         if (!req) return this.post({ roostr: "bridge-res", id: appId, status: 0, error: "Not a request Roostr Ext can pass on." });
-        this.pending.set(id, { appId, timer: this.deadline(id, appId) });
+        this.expect(id, {
+          answer: (res) => this.post(bridgeResponse(appId, res)),
+          fail: (error) => this.post({ roostr: "bridge-res", id: appId, status: 0, error }),
+        });
         this.send(req, this.host.machine);
         return;
       }
@@ -255,36 +256,64 @@ export class Bridge {
     }
   }
 
+  /**
+   * The panel's own request to the host (harness/src/websites.ts: "website", "website_open"), as
+   * the extension's link answers it on a computer with Roostr: its value, or an Error saying why not.
+   */
+  ask(method, params = {}) {
+    const id = `${this.prefix}-${++this.next}`;
+    const { promise, resolve, reject } = Promise.withResolvers();
+    this.expect(id, {
+      answer: (res) => {
+        if (Number(res.status) !== 200) return reject(new Error(String(res.error ?? res.body ?? "The computer gave no answer.")));
+        try {
+          resolve(JSON.parse(String(res.body)));
+        } catch {
+          reject(new Error("The computer's answer wasn't readable."));
+        }
+      },
+      fail: (error) => reject(new Error(error)),
+      panel: true,
+    });
+    this.send({ type: "panel", id, method, params }, this.host.machine);
+    return promise;
+  }
+
+  /** Waits for the host's answer to request `id`, failing it after HOST_TIMEOUT_MS of silence. */
+  expect(id, waiting) {
+    this.pending.set(id, { ...waiting, timer: this.deadline(id) });
+  }
+
   fromHost(message) {
     if (message.type === "res" && !this.pending.has(message.id)) return;
     if (message.type === "res" && message.parts !== undefined) {
       // Parts still coming: the host answers, so its clock restarts.
       const waiting = this.pending.get(message.id);
       this.timers.clearTimeout(waiting.timer);
-      waiting.timer = this.deadline(message.id, waiting.appId);
+      waiting.timer = this.deadline(message.id);
     }
     const whole = this.parts.add(message);
     if (!whole) return;
     if (whole.type === "res") {
-      const { appId, timer } = this.pending.get(whole.id);
+      const { answer, fail, timer } = this.pending.get(whole.id);
       this.timers.clearTimeout(timer);
       this.pending.delete(whole.id);
       this.status("");
-      this.deliver(whole, (m) => bridgeResponse(appId, m));
+      this.deliver(whole, answer, fail);
     } else if (whole.type === "event" && typeof whole.data === "string") {
       this.status("");
-      this.deliver(whole, (m) => ({ roostr: "bridge-event", data: m.data }));
+      this.deliver(whole, (m) => this.post({ roostr: "bridge-event", data: m.data }), () => {});
     }
   }
 
-  /** Posts `whole` (unzipped first when the host gzipped it), in arrival order. */
-  deliver(whole, toApp) {
-    if (!whole.zip && !this.unzipping) return this.post(toApp(whole));
+  /** Hands `whole` to `take` (unzipped first when the host gzipped it), in arrival order; `fail` when it won't unpack. */
+  deliver(whole, take, fail) {
+    if (!whole.zip && !this.unzipping) return take(whole);
     this.unzipping = (this.unzipping ?? 0) + 1;
     const field = whole.type === "event" ? "data" : "body";
     this.order = (this.order ?? Promise.resolve())
       .then(async () => (whole.zip ? { ...whole, [field]: await unzip(whole[field]) } : whole))
-      .then((m) => this.post(toApp(m)), (err) => whole.type === "res" && this.post({ ...toApp(whole), status: 0, error: `Couldn't unpack the answer: ${err?.message ?? err}`, body: undefined }))
+      .then(take, (err) => fail(`Couldn't unpack the answer: ${err?.message ?? err}`))
       .finally(() => this.unzipping--);
   }
 
@@ -292,17 +321,22 @@ export class Bridge {
     this.send({ type: "events", ttl: EVENTS_TTL_MS, zip: "gzip" }, this.host.machine);
   }
 
-  deadline(id, appId) {
+  deadline(id) {
     return this.timers.setTimeout(() => {
+      const { fail } = this.pending.get(id);
       this.pending.delete(id);
       this.parts.drop("res", id);
       this.status(`${this.host.host} isn't answering. Is it on, with Roostr running?`);
-      this.post(unreachable(appId, this.host.host));
+      fail(`${this.host.host} unreachable: no answer in ${HOST_TIMEOUT_MS / 1000} s.`);
     }, HOST_TIMEOUT_MS);
   }
 
+  /** Stops waiting: the app's requests go unanswered (its frame is going), the panel's own fail. */
   close() {
-    for (const { timer } of this.pending.values()) this.timers.clearTimeout(timer);
+    for (const { timer, fail, panel } of this.pending.values()) {
+      this.timers.clearTimeout(timer);
+      if (panel) fail("Roostr Ext stopped waiting for that computer.");
+    }
     this.pending.clear();
     if (this.renew) this.timers.clearInterval(this.renew);
     this.renew = null;

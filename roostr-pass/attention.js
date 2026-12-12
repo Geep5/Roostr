@@ -1,24 +1,44 @@
-// When Roostr Ext asks for the person, and how: what the toolbar icon does
-// (its popup only while something needs them, else Roostr in the side panel)
-// and the alerts for a login that needs a sign-in. Pure, so bun can test it
-// (harness/src/pass-extension.test.ts); background.js applies it.
+// When Roostr Ext asks for the person, and how: the popup's board of every
+// browser login (what each needs, the ones waiting on the person first) and
+// the alerts for a login that needs a sign-in. Pure, so bun can test it
+// (harness/src/pass-extension.test.ts); background.js and popup.js apply it.
 
 /** The chime and the notifications come back at most this often while a login still waits. */
 export const REMIND_EVERY_MS = 10 * 60_000;
 
-/** The logins waiting on the person: signed out here, or signed in to another account. */
+/** Whether a login waits on the person: signed out here, or signed in to another account. */
+const needsYou = (login) => login.state === "sign_in" || login.state === "other_account";
+
+/** The logins waiting on the person. */
 export function needingYou(result) {
-  return (result?.logins ?? []).filter((l) => l.state === "sign_in" || l.state === "other_account");
+  return (result?.logins ?? []).filter(needsYou);
 }
 
 /**
- * What a click on the toolbar icon does: the popup while something needs the person - the logins
- * waiting for them (each opens its login page), Roostr unreachable (the one-time setup), an agent
- * in control of this Chrome (its Stop), control stopped (Resume); otherwise Roostr itself, in the
- * side panel. Roostr stays one right-click (or ⌥⇧R) away in every mode.
+ * What the popup shows on a login's row for its state (pass.js runPass): Connected ✅, Checking ⏳
+ * (sent, or another delivery waits for its check), or the button that opens its login page.
  */
-export function actionMode({ result, controlled, stopped }) {
-  return result?.error || needingYou(result).length > 0 || controlled || stopped ? "popup" : "panel";
+export function loginStatus(login) {
+  if (login.state === "sign_in") return { button: "Sign in" };
+  if (login.state === "other_account") return { button: "Switch" };
+  if (login.state === "connected") return { pill: "ok", text: "Connected ✅" };
+  return { pill: "wait", text: "Checking ⏳" };
+}
+
+/** The popup's board: every login, those waiting on the person first (the one waiting longest first), then the rest by name. */
+export function board(result, since = {}) {
+  const logins = result?.logins ?? [];
+  const rest = logins.filter((l) => !needsYou(l)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id));
+  return [...oldestFirst(logins.filter(needsYou), since), ...rest];
+}
+
+/** The line under the popup's title for `result` (one that reached Roostr). */
+export function boardSummary(result) {
+  const logins = result?.logins ?? [];
+  const needing = logins.filter(needsYou).length;
+  if (needing > 0) return `${needing} login${needing === 1 ? " needs" : "s need"} you`;
+  if (logins.length === 0) return "No browser logins yet";
+  return `Nothing needs you · ${logins.length} login${logins.length === 1 ? "" : "s"}`;
 }
 
 /**

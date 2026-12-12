@@ -1,8 +1,9 @@
 # Roostr Ext
 
-Roostr in Chrome: the Roostr app in Chrome's side panel, your browser sign-ins
-brought to Roostr from your own Chrome (harness/src/pass.ts has that story), and
-Chrome lent to your Roostr agents that list the `browser` tool.
+Roostr in Chrome: every browser login Roostr handles at a glance (harness/src/pass.ts
+has that story: your sign-ins brought to Roostr from your own Chrome), a chat with your
+Roostr agents about the site you're on, the Roostr app in Chrome's side panel, and Chrome
+lent to your Roostr agents that list the `browser` tool.
 
 1. `chrome://extensions` → Developer mode → **Load unpacked** → this folder.
 2. Copy the id Chrome shows on Roostr Ext's card, then from the Roostr folder:
@@ -10,27 +11,38 @@ Chrome lent to your Roostr agents that list the `browser` tool.
    Copy button, until it's done).
 3. Reload Roostr Ext.
 
-**The toolbar icon** opens Roostr in the side panel (sidepanel.js): this computer's
-own web app, http://127.0.0.1:5190/app (`cd harness && bun run service install --web
-<website repo>`), signed in by itself - Roostr mints a session for it through the
-extension's link (harness/src/pass-browser.ts appPairing) and the panel hands it over
-in the address (`#roostr-pair=`).
+**The toolbar icon** always opens the popup (popup.js): a board of every browser login
+Roostr Ext handles - **Connected ✅**, **Checking ⏳** (just sent, or waiting for the
+computer serving it to try it), or a **Sign in** / **Switch** button - the ones that need
+you first, the one waiting longest first, then the rest by name (attention.js). Sign in
+(or a click on the row) opens that login page: its site's open tab, else a new one. A
+login the site turned down although Chrome holds its session says so - log out on that
+site first if its login page just sends you back. When one starts needing you a chime
+sounds and a Chrome notification says which (click it to sign in) - right away, then
+every 10 minutes until you've signed in - and the badge counts them. Roostr's own
+"Logins" query lists every login with its status too.
 
-**It opens on the page you're on**: that site's 🌐 Website object (one per site,
-whatever page of it; harness/src/websites.ts), where the site's notes, chat and agents
-live. A site with none yet: the panel asks which space to make it in - the space of
-your login for that site first, else the one you picked last - or "Just open Roostr".
-A page that isn't a website (a new tab, chrome://) opens Roostr as it is. The panel
-stays where you are when you switch tabs; open it again to go to the new page's site.
+The popup's header has the side panel's two ways in (sidepanel.js):
 
-**When a login needs you** a click on the icon opens a popup listing what still needs
-signing in to, the one waiting longest first; click one to open its login page (its
-site's open tab, else a new one). A login the site turned down although Chrome holds its
-session says so - log out on that site first if its login page just sends you back
-(attention.js). It also chimes and shows a Chrome notification (click it to sign in) -
-right away, then every 10 minutes until you've signed in - and the badge counts them.
-Roostr's own "Logins" query lists every login with its status. **Open Roostr** is in the
-popup, always on the icon's right-click menu, and ⌥⇧R.
+- **Chat about this site**: on a web page the panel first asks which space - the space
+  of your login for that site first, then the one you picked last, then the rest - then
+  opens that space's 🌐 Website object for the site (one per site per space, whatever
+  page of it; found, or made there: harness/src/websites.ts) in the app's chat page
+  (`/app/chat/<id>`). A message that tags nobody goes to the space agent (or the
+  Website's own agent, when it has one: harness/src/surfaces.ts websiteAgentFor); every
+  agent of the space can be @-tagged. The bar above the chat names the site and space,
+  with **Change space** and **Open in Roostr** (the whole app on that Website object). A
+  page that isn't a website (a new tab, chrome://) just opens Roostr.
+- **Open Roostr**: the whole app, as it opens - also on the icon's right-click menu,
+  and ⌥⇧R.
+
+The panel is this computer's own web app, http://127.0.0.1:5190/app (`cd harness && bun
+run service install --web <website repo>`), signed in by itself - Roostr mints a session
+for it through the extension's link (harness/src/pass-browser.ts appPairing) and the
+panel hands it over in the address (`#roostr-pair=`). The panel asks Roostr for the
+site's spaces and Website object over the same link ("website", "website_open"). It
+stays where you are when you switch tabs; Chat about this site again goes to the new
+page's site.
 
 **When something else needs you** - an agent in control of this Chrome (Stop), or the
 one-time setup above - the popup shows that too.
@@ -40,7 +52,7 @@ one-time setup above - the popup shows that too.
 the popup while one works - and always on the icon's right-click menu.
 
 Everything above needs Roostr (the daemon and harness) on the same computer as
-Chrome. On a computer without it the side panel works in remote mode.
+Chrome. On a computer without it the side panel works in remote mode, chat included.
 
 ## Remote mode: your Roostr from another computer
 
@@ -60,8 +72,11 @@ their header comments):
 3. Roostr opens from https://roostr.space/app in bridge mode: every request it
    makes goes, encrypted to your own key (Nostr kind 25081, NIP-44), to that
    computer, whose own store answers it; its live changes come back the same way.
-   The line under the app names the computer, says when it stops answering (no
-   answer in 30 s), and has **Change computer** and **Forget key**.
+   Chat about this site asks that computer for the site's spaces and Website object
+   the same way (`panel` requests, harness/src/remote.ts), then frames
+   https://roostr.space/app/chat/<id>. The line under the app names the computer,
+   says when it stops answering (no answer in 30 s), and has **Change computer** and
+   **Forget key**.
 
 **Forget key** is how you take access away from this Chrome: the key and the
 chosen computer are removed, and nothing reaches your computers from here until

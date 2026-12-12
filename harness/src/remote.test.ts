@@ -80,16 +80,24 @@ let sent: Event[];
 let answerer: RemoteAnswerer;
 /** The answerer's clock: ttl tests move it instead of waiting. */
 let clock: number;
+/** The panel requests the answerer passed on, as websites.ts would get them. */
+let panelCalls: Array<[string, Record<string, unknown>]>;
 
 beforeEach(() => {
 	store = fakeStore();
 	sent = [];
+	panelCalls = [];
 	clock = Date.now();
 	answerer = new RemoteAnswerer({
 		id: { sk, pk, conversationKey },
 		machine: MACHINE,
 		host: async () => "Mac Studio",
 		store: (path, init) => fetch(`${store.base}${path}`, init),
+		panel: async (method, params) => {
+			panelCalls.push([method, params]);
+			if (method !== "website_open") throw new Error(`unknown request "${method}"`);
+			return { id: "website-matcherino.com-space-b", site: "matcherino.com", space: "space-b" };
+		},
 		send: async (event) => {
 			sent.push(event);
 		},
@@ -174,6 +182,20 @@ test("a path outside the store API is refused without reaching the store", async
 	await answerer.receive(request({ type: "req", id: "e1", method: "GET", path: "/api/../admin", body: null }));
 	expect(store.requests).toEqual([]);
 	expect(answers()).toMatchObject([{ type: "res", id: "e1", status: 0 }]);
+});
+
+test("the side panel's own requests (the page's Website object) are answered by websites.ts, never the store", async () => {
+	await answerer.receive(request({ type: "panel", id: "p1", method: "website_open", params: { url: "https://matcherino.com/t/1", space: "space-b" } }));
+	await answerer.receive(request({ type: "panel", id: "p2", method: "spaces", params: "not params" }));
+	expect(panelCalls).toEqual([["website_open", { url: "https://matcherino.com/t/1", space: "space-b" }], ["spaces", {}]]);
+	expect(store.requests).toEqual([]);
+	expect(answers()).toEqual([
+		{ type: "res", id: "p1", status: 200, body: JSON.stringify({ id: "website-matcherino.com-space-b", site: "matcherino.com", space: "space-b" }) },
+		{ type: "res", id: "p2", status: 0, error: 'unknown request "spaces"' },
+	]);
+	// Like every request, one for another computer isn't answered here.
+	await answerer.receive(request({ type: "panel", id: "p3", method: "website_open", params: {} }, { machine: "machine-other" }));
+	expect(panelCalls).toHaveLength(2);
 });
 
 test("another key, another computer, a stale or replayed request: nothing runs, nothing answers", async () => {

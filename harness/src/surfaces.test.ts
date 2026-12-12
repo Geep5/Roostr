@@ -15,7 +15,7 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addressableAgents, chatBlocks, mentions, pendingMessages, reactionWake, setMark } from "./surfaces";
+import { addressableAgents, chatBlocks, mentions, pendingMessages, reactionWake, setMark, websiteAgentFor } from "./surfaces";
 import { humanRef, HUMAN_THREAD } from "./conv";
 import * as api from "./api";
 import * as spacemap from "./spacemap";
@@ -391,5 +391,78 @@ test("a reaction is pending for exactly one agent, once", async () => {
 	// A lost mark (a restart, another computer): the agent's reply after the reaction seeds the surface.
 	const replied = taskWith("react-replied", [msg("t1", TRIAGE, 100, TARGET_TEXT), reaction("r1", HUMAN, 200, "t1", "👍"), msg("t2", TRIAGE, 300, "Moved the call to Monday.")]);
 	expect(await pendingMessages(replied, humanRef(replied.id), TRIAGE, "Inbox Triage")).toEqual([]);
+	restore();
+});
+
+// ── Websites (Roostr Ext's "Chat about this site") ────────────────
+
+/** A 🌐 Website in R_SPACE whose discussion is `order` (chronological), with extra fields. */
+function websiteWith(id: string, order: BlockJSON[], fields: Record<string, api.ValueJSON> = {}): ObjectJSON {
+	const obj = taskWith(id, order, fields);
+	obj.typeKey = "website";
+	return obj;
+}
+
+/** `block` with extra meta (`tags`, ...). */
+function withMeta(block: BlockJSON, extra: Record<string, string>): BlockJSON {
+	block.content.custom!.meta = { ...block.content.custom!.meta, ...extra };
+	return block;
+}
+
+const ASK = "what does this page sell?";
+
+test("on a Website, a person's untagged message is the space agent's, and only its", async () => {
+	const restore = reactionWorld([]);
+	const site = websiteWith("site-untagged", [msg("w1", HUMAN, 100, ASK)]);
+	expect((await pendingMessages(site, humanRef(site.id), SPACE_AGENT, "Garden Space")).map((p) => p.blockId)).toEqual(["w1"]);
+	expect(await pendingMessages(site, humanRef(site.id), TRIAGE, "Inbox Triage")).toEqual([]);
+	// The same message on a task stays unanswered: anywhere else a post with no tag wakes nobody.
+	const task = taskWith("task-untagged", [msg("w1", HUMAN, 100, ASK)]);
+	expect(await pendingMessages(task, humanRef(task.id), SPACE_AGENT, "Garden Space")).toEqual([]);
+	expect(await websiteAgentFor(task, { author: HUMAN, text: ASK })).toBe("");
+	restore();
+});
+
+test("a Website's own agent answers its untagged messages before the space agent", async () => {
+	const restore = reactionWorld([]);
+	const site = websiteWith("site-own-agent", [msg("w1", HUMAN, 100, ASK)], { agent: linkTo(PICKED) });
+	expect((await pendingMessages(site, humanRef(site.id), PICKED, "Approver")).map((p) => p.blockId)).toEqual(["w1"]);
+	expect(await pendingMessages(site, humanRef(site.id), SPACE_AGENT, "Garden Space")).toEqual([]);
+	restore();
+});
+
+test("on a Website, a message that @-mentions or tags an agent is that agent's, not the space agent's", async () => {
+	const restore = reactionWorld([]);
+	const named = websiteWith("site-named", [msg("w1", HUMAN, 100, `@Inbox Triage ${ASK}`)]);
+	expect(await pendingMessages(named, humanRef(named.id), SPACE_AGENT, "Garden Space")).toEqual([]);
+	expect((await pendingMessages(named, humanRef(named.id), TRIAGE, "Inbox Triage")).map((p) => p.blockId)).toEqual(["w1"]);
+	const tagged = websiteWith("site-tagged", [withMeta(msg("w1", HUMAN, 100, ASK), { tags: TRIAGE })]);
+	expect(await pendingMessages(tagged, humanRef(tagged.id), SPACE_AGENT, "Garden Space")).toEqual([]);
+	expect((await pendingMessages(tagged, humanRef(tagged.id), TRIAGE, "Inbox Triage")).map((p) => p.blockId)).toEqual(["w1"]);
+	restore();
+});
+
+test("on a Website, an agent's untagged post wakes nobody", async () => {
+	// Two agents each taking the other's untagged post would answer each other forever.
+	const restore = reactionWorld([]);
+	const byAgent = websiteWith("site-agent-post", [msg("w1", TRIAGE, 100, "Here is the page's summary.")]);
+	expect(await pendingMessages(byAgent, humanRef(byAgent.id), SPACE_AGENT, "Garden Space")).toEqual([]);
+	expect(await websiteAgentFor(byAgent, { author: TRIAGE, text: "Here is the page's summary." })).toBe("");
+	// The space agent's fixed id is no uuid, and still an agent.
+	const bySpaceAgent = websiteWith("site-space-agent-post", [msg("w1", SPACE_AGENT, 100, "Done.")], { agent: linkTo(PICKED) });
+	expect(await pendingMessages(bySpaceAgent, humanRef(bySpaceAgent.id), PICKED, "Approver")).toEqual([]);
+	expect(await websiteAgentFor(bySpaceAgent, { author: SPACE_AGENT, text: "Done." })).toBe("");
+	restore();
+});
+
+test("on a Website in a space whose own agent predates the fixed id, the one by its name answers", async () => {
+	let restore = reactionWorld([], [TRIAGE, LEGACY_SPACE_AGENT]);
+	const site = websiteWith("site-legacy", [msg("w1", HUMAN, 100, ASK)]);
+	expect((await pendingMessages(site, humanRef(site.id), LEGACY_SPACE_AGENT, "Garden Space")).map((p) => p.blockId)).toEqual(["w1"]);
+	expect(await pendingMessages(site, humanRef(site.id), TRIAGE, "Inbox Triage")).toEqual([]);
+	restore();
+	// A space with no agent of its own: nobody.
+	restore = reactionWorld([], [TRIAGE]);
+	expect(await websiteAgentFor(site, { author: HUMAN, text: ASK })).toBe("");
 	restore();
 });

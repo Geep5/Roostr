@@ -25,13 +25,13 @@
  * ({type:"request", id, method, params}) and the harness answers ({type:
  * "reply", id, ok, value | error}): "app" with this computer's local web app
  * and a UI session for it (`appPairing`), which the panel hands the app - so
- * it opens signed in, with no pairing step; "website" with the Website object
- * of the page the panel opened on (websites.ts), or the spaces a new one could
- * go in; "website_create" makes it in the space the person picked.
+ * it opens signed in, with no pairing step; "website" with the spaces the
+ * page's site can be chatted about in (websites.ts), and "website_open" with
+ * its Website object in the space the person picked, made there if need be.
  */
 
 import { fetchObject, mutate, str } from "./api";
-import { createWebsite, lookupWebsite, type WebsiteLookup } from "./websites";
+import { websiteRequest } from "./websites";
 import { toolImage } from "./attachments";
 import { storeUpload } from "./files";
 import { apiFetch } from "./local-api-auth";
@@ -119,12 +119,7 @@ export async function appPairing(): Promise<{ url: string; session: UiSession }>
 /** A request from the extension: its reply goes back over the same link. */
 async function answerRequest(from: BrowserLink, id: string, method: string, params: Record<string, unknown>): Promise<void> {
 	try {
-		const text = (key: string) => (typeof params[key] === "string" ? (params[key] as string) : "");
-		let value: unknown;
-		if (method === "app") value = await appPairing();
-		else if (method === "website") value = await env.website(text("url"));
-		else if (method === "website_create") value = await env.createWebsite(text("url"), text("space"));
-		else throw new Error(`unknown request "${method}"`);
+		const value = method === "app" ? await appPairing() : await env.websiteRequest(method, params);
 		from.send(JSON.stringify({ type: "reply", id, ok: true, value }));
 	} catch (err) {
 		from.send(JSON.stringify({ type: "reply", id, ok: false, error: err instanceof Error ? err.message : String(err) }));
@@ -283,10 +278,8 @@ export interface BrowserEnv {
 	webServed(): Promise<boolean>;
 	/** A UI session for `origin`, minted by the store as its pairing does. */
 	uiSession(origin: string): Promise<UiSession>;
-	/** The Website object of the page at `url`, or the spaces a new one could go in (websites.ts). */
-	website(url: string): Promise<WebsiteLookup>;
-	/** The Website object of the page at `url`, made in `space` when there is none. */
-	createWebsite(url: string, space: string): Promise<{ id: string; site: string }>;
+	/** The panel's "website" and "website_open" requests (websites.ts websiteRequest); any other method is refused. */
+	websiteRequest(method: string, params: Record<string, unknown>): Promise<unknown>;
 }
 
 const liveEnv: BrowserEnv = {
@@ -302,8 +295,7 @@ const liveEnv: BrowserEnv = {
 		if (!minted.ok) throw new Error(`The Roostr store refused a session for the side panel (${minted.status}).`);
 		return (await minted.json()) as UiSession;
 	},
-	website: lookupWebsite,
-	createWebsite,
+	websiteRequest,
 };
 
 let env: BrowserEnv = liveEnv;

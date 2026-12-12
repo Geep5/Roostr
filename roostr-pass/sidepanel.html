@@ -97,6 +97,41 @@
         text-align: left;
         padding: 9px 12px;
       }
+      .spaces button .hint {
+        font-weight: 400;
+        opacity: 0.7;
+      }
+      /* Chat about this site: the site and space over its chat, Change space, Open in Roostr. */
+      #chatbar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px 10px;
+        font-size: 12px;
+        background: var(--panel);
+      }
+      #chatbar[hidden] {
+        display: none;
+      }
+      #chatbar .where {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #chatbar button {
+        font-size: 12px;
+        padding: 3px 9px;
+        white-space: nowrap;
+      }
+      #chatbar button.plain {
+        padding: 3px 0;
+      }
+      #chatbar button.secondary {
+        background: var(--bg);
+      }
       /* Remote mode: the key form, and the line naming the computer that answers. */
       form {
         display: flex;
@@ -151,6 +186,7 @@
   </head>
   <body>
     <div id="message">Opening Roostr…</div>
+    <div id="chatbar" hidden></div>
     <iframe id="app" title="Roostr" hidden allow="clipboard-read; clipboard-write; microphone"></iframe>
     <div id="bar" hidden></div>
     <script type="module" src="sidepanel.js"></script>

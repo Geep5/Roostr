@@ -10,6 +10,11 @@
  *
  *   who                    → here {machine, host}
  *   req {id,method,path,body} → res {id,status,body} | {id,status:0,error}
+ *   panel {id,method,params} → res {id,status:200,body: the value as JSON}
+ *                            | {id,status:0,error}: the side panel's own
+ *                            requests (websites.ts websiteRequest - the
+ *                            spaces for the page's site, its Website
+ *                            object in one), as the extension's link has
  *   events {ttl}           → event {data} per store event-stream payload,
  *                            until ttl passes without a renewal
  *
@@ -25,6 +30,7 @@
 import { SimplePool, finalizeEvent, nip44, verifyEvent, type Event, type Filter } from "nostr-tools";
 import { hostname } from "node:os";
 import { API, apiFetch, deleteField, setField, str, sv } from "./api";
+import { websiteRequest } from "./websites";
 import { ownMachine } from "./machine";
 import { loadIdentity, type Identity } from "./nostrsync";
 import { machineId } from "./roster";
@@ -75,6 +81,8 @@ export interface RemoteDeps {
 	host: () => Promise<string>;
 	/** A request to the store, authenticated; `path` starts with /api/. */
 	store: (path: string, init?: RequestInit) => Promise<Response>;
+	/** The side panel's own request (websites.ts websiteRequest): its value, or an error saying why not. */
+	panel: (method: string, params: Record<string, unknown>) => Promise<unknown>;
 	/** Hand a signed event to the relays. */
 	send: (event: Event) => Promise<void>;
 	/** The clock (ms); a test seam. */
@@ -87,6 +95,7 @@ interface RemoteMessage {
 	method?: unknown;
 	path?: unknown;
 	body?: unknown;
+	params?: unknown;
 	ttl?: unknown;
 	/** "gzip": the client unpacks gzipped bodies. */
 	zip?: unknown;
@@ -146,6 +155,7 @@ export class RemoteAnswerer {
 		if (target !== this.deps.machine) return;
 		if (message.zip === "gzip") this.gzipClients.add(client);
 		if (message.type === "req") await this.answer(client, message);
+		else if (message.type === "panel") await this.answerPanel(client, message);
 		else if (message.type === "events") this.subscribe(client, message.ttl);
 	}
 
@@ -181,6 +191,20 @@ export class RemoteAnswerer {
 			return this.reply(client, { type: "res", id, status: 0, error: `store unreachable: ${err instanceof Error ? err.message : String(err)}` });
 		}
 		await this.replyParts(client, { type: "res", id, status }, text);
+	}
+
+	/** A panel request: answered like a store request, its value as the body. */
+	private async answerPanel(client: string, message: RemoteMessage): Promise<void> {
+		const id = typeof message.id === "string" || typeof message.id === "number" ? message.id : null;
+		if (id === null) return;
+		const params = message.params && typeof message.params === "object" ? (message.params as Record<string, unknown>) : {};
+		let body: string;
+		try {
+			body = JSON.stringify(await this.deps.panel(typeof message.method === "string" ? message.method : "", params));
+		} catch (err) {
+			return this.reply(client, { type: "res", id, status: 0, error: err instanceof Error ? err.message : String(err) });
+		}
+		await this.replyParts(client, { type: "res", id, status: 200 }, body);
 	}
 
 	private subscribe(client: string, ttlValue: unknown): void {
@@ -352,6 +376,7 @@ async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 			return (mine && str(mine.fields, "name")) || hostname();
 		},
 		store: (path, init) => apiFetch(`${API}${path}`, init),
+		panel: websiteRequest,
 		send: pacedSend((event) => Promise.any(pool.publish(id.relays, event))),
 	});
 	pool.subscribeMany(id.relays, answerer.filter(), { onevent: (event) => void answerer.receive(event) });
