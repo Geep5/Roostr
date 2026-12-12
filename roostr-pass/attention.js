@@ -12,15 +12,13 @@ export function needingYou(result) {
 }
 
 /**
- * What a click on the toolbar icon does: while a login waits on the person, it takes them to
- * that login's page ("login" - the longest-waiting first); the popup while something else needs
- * them - Roostr unreachable (the one-time setup), an agent in control of this Chrome (its Stop),
- * control stopped (Resume); otherwise Roostr itself, in the side panel. Roostr stays one
- * right-click (or ⌥⇧R) away in every mode.
+ * What a click on the toolbar icon does: the popup while something needs the person - the logins
+ * waiting for them (each opens its login page), Roostr unreachable (the one-time setup), an agent
+ * in control of this Chrome (its Stop), control stopped (Resume); otherwise Roostr itself, in the
+ * side panel. Roostr stays one right-click (or ⌥⇧R) away in every mode.
  */
 export function actionMode({ result, controlled, stopped }) {
-  if (!result?.error && needingYou(result).length > 0) return "login";
-  return result?.error || controlled || stopped ? "popup" : "panel";
+  return result?.error || needingYou(result).length > 0 || controlled || stopped ? "popup" : "panel";
 }
 
 /**
@@ -33,9 +31,18 @@ export function waitingSince(waiting, since = {}, now = Date.now()) {
   return next;
 }
 
-/** The login the icon takes the person to: the one waiting longest (then the list's order). */
-export function nextLogin(waiting, since = {}) {
-  return [...waiting].sort((a, b) => (since[a.id] ?? Infinity) - (since[b.id] ?? Infinity))[0] ?? null;
+/** The waiting logins as the popup lists them: the one waiting longest first (then the list's order). */
+export function oldestFirst(waiting, since = {}) {
+  return [...waiting].sort((a, b) => (since[a.id] ?? Infinity) - (since[b.id] ?? Infinity));
+}
+
+/**
+ * The line under a login the site turned down although Chrome holds its session: the site's
+ * reason, and that its login page may just send the person back while that dead session is there.
+ */
+export function turnedDownNote(login) {
+  const site = login.host.replace(/^www\./, "");
+  return `${login.problem} If ${site} doesn't ask you to sign in, log out there first, then sign in again.`;
 }
 
 /** Whether the chime and notifications are due: something waits, and the last reminder is 10 minutes old. */

@@ -1,10 +1,12 @@
 import { controlLine } from "./control.js";
-import { needingYou } from "./attention.js";
+import { needingYou, oldestFirst, turnedDownNote } from "./attention.js";
 
 // The popup, shown only while something needs the person (attention.js
-// actionMode): the logins waiting for them to sign in, an agent's control of
-// this Chrome with Stop, or the one-time setup; and Open Roostr. The rest of
-// the time the toolbar icon opens Roostr in the side panel.
+// actionMode): the logins waiting for them to sign in, the one waiting longest
+// first - a click on one opens its login page (its site's open tab, else a new
+// one) - an agent's control of this Chrome with Stop, or the one-time setup;
+// and Open Roostr. The rest of the time the toolbar icon opens Roostr in the
+// side panel.
 
 const out = document.getElementById("out");
 const summary = document.getElementById("summary");
@@ -17,7 +19,16 @@ function el(tag, attrs = {}, ...children) {
 }
 
 const site = (login) => login.host.replace(/^www\./, "");
-const signIn = (login, label = "Sign in") => el("button", { textContent: label, onclick: () => chrome.tabs.create({ url: login.loginUrl }) });
+/** Its login page, through the service worker (which reuses the site's open tab); the popup closes. */
+const goTo = (login) => chrome.runtime.sendMessage({ type: "login", id: login.id }).then(() => window.close());
+const signIn = (login, label = "Sign in") =>
+  el("button", {
+    textContent: label,
+    onclick: (event) => {
+      event.stopPropagation();
+      void goTo(login);
+    },
+  });
 
 /** Per state: the button, and the line under the name. */
 const STATES = {
@@ -38,10 +49,10 @@ function tile(login) {
 
 function row(login) {
   const state = STATES[login.state];
-  const note = login.problem || state.note(login);
+  const note = login.problem ? turnedDownNote(login) : state.note(login);
   return el(
     "div",
-    { className: "login needs" },
+    { className: "login needs", title: `Open ${site(login)}'s login page`, onclick: () => void goTo(login) },
     tile(login),
     el(
       "div",
@@ -75,7 +86,7 @@ function unreachable(result) {
   );
 }
 
-function render(result) {
+async function render(result) {
   if (result.error) return unreachable(result);
   const needing = needingYou(result);
   if (needing.length === 0) {
@@ -85,7 +96,8 @@ function render(result) {
   }
   summary.textContent = `${needing.length} login${needing.length === 1 ? " needs" : "s need"} you`;
   summary.className = "attention";
-  out.replaceChildren(...needing.map(row));
+  const { since = {} } = await chrome.storage.session.get("since");
+  out.replaceChildren(...oldestFirst(needing, since).map(row));
 }
 
 chrome.runtime.sendMessage({ type: "pass" }).then(render, (err) => render({ error: String(err?.message ?? err), logins: [] }));

@@ -23,15 +23,17 @@ your login for that site first, else the one you picked last - or "Just open Roo
 A page that isn't a website (a new tab, chrome://) opens Roostr as it is. The panel
 stays where you are when you switch tabs; open it again to go to the new page's site.
 
-**When a login needs you** a click on the icon takes you straight to its login page
-(its open tab, else a new one) - several waiting: first in, first out, so sign in and
-click again for the next (attention.js). It also chimes and shows a Chrome
-notification (click it to sign in) - right away, then every 10 minutes until you've
-signed in - and the badge counts them. Roostr's own "Logins" query lists every login
-with its status. **Open Roostr** is always on the icon's right-click menu, and ⌥⇧R.
+**When a login needs you** a click on the icon opens a popup listing what still needs
+signing in to, the one waiting longest first; click one to open its login page (its
+site's open tab, else a new one). A login the site turned down although Chrome holds its
+session says so - log out on that site first if its login page just sends you back
+(attention.js). It also chimes and shows a Chrome notification (click it to sign in) -
+right away, then every 10 minutes until you've signed in - and the badge counts them.
+Roostr's own "Logins" query lists every login with its status. **Open Roostr** is in the
+popup, always on the icon's right-click menu, and ⌥⇧R.
 
 **When something else needs you** - an agent in control of this Chrome (Stop), or the
-one-time setup above - the icon opens a popup with just that, and Open Roostr.
+one-time setup above - the popup shows that too.
 
 **Agents using this Chrome** (control.js, page.js): their tabs open in the
 "🐓 Roostr" tab group, Chrome's "is being debugged" bar shows on them, and Stop is in

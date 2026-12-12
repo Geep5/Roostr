@@ -165,13 +165,11 @@ return JSON.stringify({ listed, x, hit: hit.id, out: document.getElementById("ou
 
 const login = (id: string, state: string, more: Record<string, string> = {}) => ({ id, name: `Login ${id}`, host: "www.x.com", loginUrl: "https://x.com/login", state, ...more });
 
-test("the icon takes the person to a waiting login's page, the popup only for setup or control, else Roostr in the side panel", () => {
+test("the icon opens the popup while a login waits (its list), for setup or control, else Roostr in the side panel", () => {
 	const fine = { logins: [login("a", "connected"), login("b", "waiting"), login("c", "sent")] };
 	expect(attention.actionMode({ result: fine, controlled: false, stopped: false })).toBe("panel");
-	expect(attention.actionMode({ result: { logins: [...fine.logins, login("d", "sign_in")] }, controlled: false, stopped: false })).toBe("login");
-	expect(attention.actionMode({ result: { logins: [login("e", "other_account")] }, controlled: false, stopped: false })).toBe("login");
-	// A waiting login comes first, even while an agent is in control.
-	expect(attention.actionMode({ result: { logins: [login("d", "sign_in")] }, controlled: true, stopped: false })).toBe("login");
+	expect(attention.actionMode({ result: { logins: [...fine.logins, login("d", "sign_in")] }, controlled: false, stopped: false })).toBe("popup");
+	expect(attention.actionMode({ result: { logins: [login("e", "other_account")] }, controlled: false, stopped: false })).toBe("popup");
 	// Not set up yet (the native host): the popup says how.
 	expect(attention.actionMode({ result: { error: "not found", unreachable: true, logins: [] }, controlled: false, stopped: false })).toBe("popup");
 	// An agent in control: Stop is in the popup; stopped: Resume is.
@@ -182,17 +180,22 @@ test("the icon takes the person to a waiting login's page, the popup only for se
 	expect(attention.needingYou({ logins: [login("a", "connected"), login("d", "sign_in"), login("e", "other_account")] }).map((l: { id: string }) => l.id)).toEqual(["d", "e"]);
 });
 
-test("waiting logins are taken first in, first out: the one waiting longest, whatever the list's order", () => {
+test("the popup lists waiting logins first in, first out: the one waiting longest first, whatever the list's order", () => {
 	const x = login("x", "sign_in"), y = login("y", "sign_in"), z = login("z", "sign_in");
 	let since = attention.waitingSince([y], {}, 1_000);
 	since = attention.waitingSince([x, y], since, 2_000);
 	expect(since).toEqual({ y: 1_000, x: 2_000 });
-	expect(attention.nextLogin([x, y], since).id).toBe("y");
-	// y signed in: it leaves; z arrives later than x, so x is next.
+	expect(attention.oldestFirst([x, y], since).map((l: { id: string }) => l.id)).toEqual(["y", "x"]);
+	// y signed in: it leaves; z arrives later than x, so x is first.
 	since = attention.waitingSince([x, z], since, 3_000);
 	expect(since).toEqual({ x: 2_000, z: 3_000 });
-	expect(attention.nextLogin([z, x], since).id).toBe("x");
-	expect(attention.nextLogin([], since)).toBeNull();
+	expect(attention.oldestFirst([z, x], since).map((l: { id: string }) => l.id)).toEqual(["x", "z"]);
+	expect(attention.oldestFirst([], since)).toEqual([]);
+});
+
+test("a login the site turned down says so, and to log out there first when its login page just sends you back", () => {
+	const note = attention.turnedDownNote(login("m", "sign_in", { host: "www.matcherino.com", problem: "Matcherino - Sharky turned down the sign-in." }));
+	expect(note).toBe("Matcherino - Sharky turned down the sign-in. If matcherino.com doesn't ask you to sign in, log out there first, then sign in again.");
 });
 
 test("reminders come when a login starts waiting, then at most every 10 minutes", () => {

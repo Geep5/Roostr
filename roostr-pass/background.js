@@ -3,12 +3,13 @@
 // signed-in cookie changes (the person just signed in). While a login waits
 // on the person the badge counts them, a chime sounds and a notification says
 // which (again every 10 minutes while any still waits), and a click on the
-// toolbar icon takes them to the login page that has waited longest; otherwise
-// the icon opens Roostr itself in the side panel (sidepanel.js) - which is
-// also always on the icon's right-click menu and ⌥⇧R. It also keeps the link
-// agents use this Chrome through (control.js) open.
+// toolbar icon opens a popup listing them, the one waiting longest first - a
+// click on one opens its login page; otherwise the icon opens Roostr itself in
+// the side panel (sidepanel.js) - which is also always on the icon's
+// right-click menu and ⌥⇧R. It also keeps the link agents use this Chrome
+// through (control.js) open.
 
-import { actionMode, loginOfNotification, needingYou, nextLogin, notificationFor, remindDue, waitingSince } from "./attention.js";
+import { actionMode, loginOfNotification, needingYou, notificationFor, remindDue, waitingSince } from "./attention.js";
 import { runPass, siteOf, waitingOnYou } from "./pass.js";
 import { IDLE_MS, adoptTab, controlState, debuggerDetached, ensureLink, idleCheck, linkRequest, resumeControl, stopControl } from "./control.js";
 
@@ -45,23 +46,22 @@ async function remind(waiting) {
   }
 }
 
-/** The toolbar icon: a waiting login's page, the popup while something else needs the person, else Roostr in the side panel. */
+/** The toolbar icon: the popup while something needs the person, else Roostr in the side panel. */
 async function refreshAction() {
   const [{ last }, state] = await Promise.all([chrome.storage.session.get("last"), controlState()]);
   const controlled = !!state.controller && Date.now() - state.controller.at < IDLE_MS;
   const mode = actionMode({ result: last, controlled, stopped: state.stopped });
   await chrome.action.setPopup({ popup: mode === "popup" ? "popup.html" : "" });
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: mode === "panel" }).catch(() => {});
-  await chrome.action.setTitle({ title: mode === "login" ? "Roostr Ext - sign in (right-click: Open Roostr)" : "Roostr Ext" });
   // Stop and Resume are on the icon's menu too, whatever its click does.
   await chrome.contextMenus.update("roostr-stop", { visible: !state.stopped }).catch(() => {});
   await chrome.contextMenus.update("roostr-resume", { visible: state.stopped }).catch(() => {});
 }
 
-/** Take the person to the login that has waited longest: its open tab if there is one, else a new tab. */
-async function goToNextLogin() {
-  const { last, since = {} } = await chrome.storage.session.get(["last", "since"]);
-  const login = nextLogin(needingYou(last), since);
+/** Take the person to the login `id`'s page: its site's open tab if there is one, else a new tab. */
+async function goToLogin(id) {
+  const { last } = await chrome.storage.session.get("last");
+  const login = needingYou(last).find((l) => l.id === id);
   if (!login) return;
   const host = new URL(login.loginUrl).host;
   const [open] = await chrome.tabs.query({ url: `*://${host}/*` });
@@ -156,9 +156,6 @@ chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
   if (menuItemId === "roostr-resume") void resumeControl();
 });
 
-// A click on the icon while a login waits (no popup, no panel set): its login page.
-chrome.action.onClicked.addListener(() => void goToNextLogin());
-
 // ⌥⇧R: Roostr in the side panel, whatever the icon's click does.
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "open-roostr" && tab?.windowId !== undefined) openRoostr(tab.windowId);
@@ -175,7 +172,7 @@ chrome.tabs.onCreated.addListener((tab) => void adoptTab(tab));
 chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => void adoptTab({ id: tabId, openerTabId: sourceTabId }));
 
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-  const handlers = { pass, control: controlState, stop: stopControl, resume: resumeControl };
+  const handlers = { pass, control: controlState, stop: stopControl, resume: resumeControl, login: () => goToLogin(message.id) };
   const handler = handlers[message?.type];
   if (!handler) return false;
   handler().then(reply);
