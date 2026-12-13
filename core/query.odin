@@ -681,7 +681,14 @@ query_result :: proc(states: map[string]^Object_State, body: json.Value, now_ms:
 // cache (~600 bytes per small JSON object in Odin maps), and the corpus kept
 // every decoded change beside the state (87 MB for 35 objects' 8,808
 // changes). `heads`, which a snapshot does not carry, is copied beside it.
-QUERY_CACHE_MAX_BYTES :: 128 * 1024 * 1024
+// A ceiling, not an allocation. 128 MB stopped a phone holding a whole 9,400-object vault
+// (110 MB of state JSON; chat-heavy agents and run records) - "query cache memory limit
+// exceeded" on every write. The browser's engine is 32-bit wasm (4 GB at most): half a GB.
+when size_of(rawptr) == 4 {
+	QUERY_CACHE_MAX_BYTES :: 512 * 1024 * 1024
+} else {
+	QUERY_CACHE_MAX_BYTES :: 1024 * 1024 * 1024
+}
 QUERY_CACHE_MAX_OBJECTS :: 100_000
 Query_Allocation :: struct {
 	prev, next: ^Query_Allocation,
