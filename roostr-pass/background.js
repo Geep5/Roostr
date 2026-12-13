@@ -164,6 +164,8 @@ chrome.commands.onCommand.addListener((command, tab) => {
 // Stop and Resume: the icon's menu follows.
 chrome.storage.onChanged.addListener((change) => {
   if (change.stopped) void refreshMenu();
+  // The account key just pasted in the side panel: without Roostr here, logins go over the relay now.
+  if (change.remoteKey?.newValue) void pass();
 });
 
 chrome.debugger.onDetach.addListener((source, reason) => void debuggerDetached(source, reason));

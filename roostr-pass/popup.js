@@ -81,7 +81,7 @@ function unreachable(result) {
       "div",
       { className: "message" },
       result.unreachable
-        ? el("div", {}, el("strong", { textContent: "Connect Roostr Ext to Roostr" }), "Run this once in your Roostr folder, then reload Roostr Ext in chrome://extensions:")
+        ? el("div", {}, el("strong", { textContent: "Connect Roostr Ext to Roostr" }), "Roostr runs on another computer? Open Roostr and paste your account's private key: logins then go to it over your relay. Roostr runs on this computer? Run this once in your Roostr folder, then reload Roostr Ext in chrome://extensions:")
         : el("div", {}, el("strong", { textContent: "Roostr didn't answer" }), result.error),
       result.unreachable ? el("div", { className: "command" }, el("code", { textContent: command }), copy) : null,
     ),
@@ -92,7 +92,7 @@ async function render(result) {
   if (result.error) return unreachable(result);
   const { since = {} } = await chrome.storage.session.get("since");
   const logins = board(result, since);
-  summary.textContent = boardSummary(result);
+  summary.textContent = result.via ? `${boardSummary(result)} · via ${result.via}` : boardSummary(result);
   summary.className = logins.some((l) => loginStatus(l).button) ? "attention" : "";
   out.replaceChildren(...(logins.length > 0 ? logins.map(row) : [el("div", { className: "message", textContent: "Roostr's logins show here once a space has one: a Credential with a browser sign-in." })]));
 }

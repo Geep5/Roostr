@@ -33,6 +33,7 @@ import { API, apiFetch, deleteField, setField, str, sv } from "./api";
 import { websiteRequest } from "./websites";
 import { ownMachine } from "./machine";
 import { loadIdentity, type Identity } from "./nostrsync";
+import { passRequest } from "./pass";
 import { machineId } from "./roster";
 
 export const REMOTE_KIND = 25081;
@@ -81,7 +82,7 @@ export interface RemoteDeps {
 	host: () => Promise<string>;
 	/** A request to the store, authenticated; `path` starts with /api/. */
 	store: (path: string, init?: RequestInit) => Promise<Response>;
-	/** The side panel's own request (websites.ts websiteRequest): its value, or an error saying why not. */
+	/** The side panel's own request (websites.ts websiteRequest; "pass": Roostr Ext's logins, pass.ts passRequest): its value, or an error saying why not. */
 	panel: (method: string, params: Record<string, unknown>) => Promise<unknown>;
 	/** Hand a signed event to the relays. */
 	send: (event: Event) => Promise<void>;
@@ -376,7 +377,8 @@ async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 			return (mine && str(mine.fields, "name")) || hostname();
 		},
 		store: (path, init) => apiFetch(`${API}${path}`, init),
-		panel: websiteRequest,
+		// Roostr Ext on a computer without Roostr sends its logins this way (pass.ts).
+		panel: (method, params) => (method === "pass" ? passRequest(params) : websiteRequest(method, params)),
 		send: pacedSend((event) => Promise.any(pool.publish(id.relays, event))),
 	});
 	pool.subscribeMany(id.relays, answerer.filter(), { onevent: (event) => void answerer.receive(event) });

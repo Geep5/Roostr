@@ -4,7 +4,11 @@ Status: **design; the record library exists (rollout step 3), the daemon
 can run on records behind `GLON_RECORDS=1` and syncs them through the
 harness (`harness/src/recordsync.ts`: patches, relay cursor, packs built,
 announced, loaded and retired; "Record mode"), and the pack format is
-implemented (rollout step 4).**
+implemented (rollout step 4). Roostr's apps (browser, desktop, iPhone
+replicas) sync records by default (RoostrWebsite `deaf244`); the daemon
+still starts in legacy mode unless started once with `GLON_RECORDS=1`
+(then it stays in record mode). Legacy and record devices of one account
+don't see each other's changes: run every daemon in record mode.**
 Proposed successor to the base / delta / compaction model of
 `docs/state-sync.md` (which stays the contract until this ships).
 
@@ -471,7 +475,10 @@ same change lands in the Rust engine (`roostr-engine`: `replay.rs`,
 
 ### Record mode (daemon, `GLON_RECORDS=1`)
 
-The daemon's store can run on records (`src/records.odin`); off by default.
+The daemon's store can run on records (`src/records.odin`); off by default
+for a new store, kept once a store is converted (`records/.converted`;
+`GLON_RECORDS=0` forces legacy). The apps sync records by default, so a
+daemon in legacy mode is cut off from them.
 
 - **Disk**: `records/<bucket hex>/<objectId>.pb` (canonical Record bytes),
   `journal/<stamp hex>-<objectId>.pb` (one Patch per local write; removal on

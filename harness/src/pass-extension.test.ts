@@ -12,8 +12,9 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import { finalizeEvent, generateSecretKey, getPublicKey, nip19, nip44 } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, nip44, type Event } from "nostr-tools";
 import { chromeBinary, credentialPageAction } from "./browser";
+import { RemoteAnswerer } from "./remote";
 
 const dir = join(import.meta.dir, "..", "..", "roostr-pass");
 // Plain JavaScript loaded by Chrome, outside the harness's TypeScript.
@@ -22,6 +23,8 @@ const attention = await import(join(dir, "attention.js"));
 const app = await import(join(dir, "app.js"));
 const remote = await import(join(dir, "remote.js"));
 const relay = await import(join(dir, "relay.js"));
+const passExt = await import(join(dir, "pass.js"));
+const passRemote = await import(join(dir, "pass-remote.js"));
 const pageSource = await Bun.file(join(dir, "page.js")).text();
 const page = new Function(`${pageSource}; const p = globalThis.__roostrPage; delete globalThis.__roostrPage; return p;`)();
 
@@ -632,4 +635,111 @@ test("a gzipped answer in parts reaches the app unzipped, and in the order answe
 		{ roostr: "bridge-res", id: "big", status: 200, body: objects },
 		{ roostr: "bridge-res", id: "small", status: 200, body: "{}" },
 	]);
+});
+
+/** A Roostr computer on the other end of the relay: the harness's real answerer, its pass requests recorded. */
+function relayToHost(sk: Uint8Array, answerPass: (params: Record<string, unknown>) => unknown) {
+	const pk = getPublicKey(sk);
+	const passCalls: Array<Record<string, unknown>> = [];
+	let deliver: (event: unknown) => void = () => {};
+	const answerer = new RemoteAnswerer({
+		id: { sk, pk, conversationKey: nip44.getConversationKey(sk, pk) },
+		machine: "machine-studio",
+		host: async () => "Mac Studio",
+		store: async () => new Response("{}"),
+		panel: async (method, params) => {
+			if (method !== "pass") throw new Error(`unknown request "${method}"`);
+			passCalls.push(params);
+			return answerPass(params);
+		},
+		send: async (event) => deliver(event),
+	});
+	let closed = false;
+	class Pipe {
+		constructor(_relays: string[], _filter: () => unknown, onEvent: (event: unknown) => void) {
+			deliver = onEvent;
+		}
+		start() {
+			return this;
+		}
+		publish(event: Event) {
+			void answerer.receive(event);
+			return 1;
+		}
+		close() {
+			closed = true;
+		}
+	}
+	return { Pipe, passCalls, closed: () => closed, answerer };
+}
+
+function memoryStorage(initial: Record<string, unknown>) {
+	const data: Record<string, unknown> = { ...initial };
+	return {
+		data,
+		get: async (keys: string | string[]) => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter((k) => k in data).map((k) => [k, data[k]])),
+		set: async (values: Record<string, unknown>) => void Object.assign(data, values),
+	};
+}
+
+test("without Roostr on this computer, a pass goes over the relay to the Roostr computer and delivers the login there", async () => {
+	const sk = generateSecretKey();
+	const amazon = { id: "cred-amazon", name: "Amazon", account: "", loginUrl: "https://www.amazon.com/gp/sign-in.html", host: "www.amazon.com", cookie: "at-main", needs: true, waiting: false, error: "" };
+	const host = relayToHost(sk, (params) => (params.type === "watch" ? { logins: [amazon] } : { status: "saved" }));
+	const storage = memoryStorage({ remoteKey: Buffer.from(sk).toString("hex") });
+	(globalThis as Record<string, unknown>).chrome = {
+		// No native host registered: Chrome refuses the message.
+		runtime: { sendNativeMessage: async () => Promise.reject(new Error("Specified native messaging host not found.")) },
+		storage: { local: storage },
+		cookies: {
+			getAll: async () => [
+				{ name: "at-main", value: "signed-in", domain: ".amazon.com", path: "/", expirationDate: Date.now() / 1000 + 3600, httpOnly: true, secure: true, sameSite: "no_restriction" },
+				{ name: "session-id", value: "s1", domain: ".amazon.com", path: "/", session: true },
+			],
+		},
+	};
+	const result = await passExt.runPass({ openRemote: () => passRemote.openHost({ storage, Pipe: host.Pipe }) });
+	expect(result.error).toBeUndefined();
+	expect(result.via).toBe("Mac Studio");
+	expect(result.logins.map((l: { id: string; state: string }) => [l.id, l.state])).toEqual([["cred-amazon", "sent"]]);
+	// The computer was found by `who`, asked for its logins, then handed this Chrome's cookies for the one that needs them.
+	expect(host.passCalls[0]).toEqual({ type: "watch" });
+	expect(host.passCalls[1]).toMatchObject({ type: "cookies", id: "cred-amazon" });
+	expect((host.passCalls[1].cookies as Array<{ name: string }>).map((c) => c.name)).toEqual(["at-main", "session-id"]);
+	// Its own client id, apart from the side panel's; the link closed after the pass; the same cookies are not sent twice.
+	expect(typeof storage.data.passClientId).toBe("string");
+	expect(storage.data.remoteClientId).toBeUndefined();
+	expect(host.closed()).toBe(true);
+	const again = await passExt.runPass({ openRemote: () => passRemote.openHost({ storage, Pipe: host.Pipe }) });
+	expect(again.logins[0].state).toBe("sign_in");
+	expect(host.passCalls.filter((c) => c.type === "cookies")).toHaveLength(1);
+	host.answerer.close();
+});
+
+test("without Roostr here and without the account key, the popup asks for setup; with a key and a silent computer, it says no computer answered", async () => {
+	(globalThis as Record<string, unknown>).chrome = {
+		runtime: { sendNativeMessage: async () => Promise.reject(new Error("Specified native messaging host not found.")) },
+		storage: { local: memoryStorage({}) },
+	};
+	const noKey = await passExt.runPass({ openRemote: () => passRemote.openHost({ storage: memoryStorage({}) }) });
+	expect(noKey).toMatchObject({ unreachable: true, logins: [] });
+
+	const timers = fakeTimers();
+	class SilentPipe {
+		start() {
+			return this;
+		}
+		publish() {
+			return 1;
+		}
+		close() {}
+	}
+	const storage = memoryStorage({ remoteKey: Buffer.from(generateSecretKey()).toString("hex") });
+	const pending = passExt.runPass({ openRemote: () => passRemote.openHost({ storage, Pipe: SilentPipe, timers }) });
+	// Until the computer search has started its 30 s wait (only microtasks stand before it).
+	for (let i = 0; timers.pending() === 0 && i < 1000; i++) await Promise.resolve();
+	timers.advance(30_000);
+	const silent = await pending;
+	expect(silent.unreachable).toBeUndefined();
+	expect(silent.error).toContain("No Roostr computer answered over your relay in 30 s");
 });

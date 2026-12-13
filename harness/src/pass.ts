@@ -15,6 +15,11 @@
  *   writes Connected or signed out; a blocked run retries once it is
  *   Connected (schedule.ts retryUnblockedRuns).
  *
+ * - The same two over the relay, from Roostr Ext on a computer without
+ *   Roostr: a remote panel request "pass" (remote.ts, signed with the
+ *   account key the extension holds) answered by passRequest below, with
+ *   the native host's messages and answers.
+ *
  * The status a failing run or check leaves is the request: nothing is sent
  * unless a credential needs it, the same cookies never twice, and the first
  * computer to deliver wins (the delivery waits for its check).
@@ -90,6 +95,19 @@ export function passLogin(row: CredentialRow): PassLogin {
 export async function passWatch(): Promise<PassLogin[]> {
 	const rows = await Promise.all((await queryAll({ type: CREDENTIAL_TYPE })).map(credentialRowOf));
 	return rows.filter(passServes).map(passLogin);
+}
+
+/**
+ * Roostr Ext's pass over the relay (remote.ts panel request "pass"): `{type: "watch"}` and
+ * `{type: "cookies", id, cookies}`, answered as GET /pass/watch and POST /pass/cookies are.
+ */
+export async function passRequest(params: Record<string, unknown>): Promise<{ logins: PassLogin[] } | { status: PassAnswer }> {
+	if (params.type === "watch") return { logins: await passWatch() };
+	if (params.type === "cookies") {
+		if (typeof params.id !== "string" || !params.id || !Array.isArray(params.cookies)) throw new Error("id and cookies are required.");
+		return { status: await passDeliver(params.id, params.cookies) };
+	}
+	throw new Error(`unknown pass request "${String(params.type)}"`);
 }
 
 /** A cookie as Chrome's extension sends it, checked field by field; null when malformed. */

@@ -59,8 +59,13 @@ one-time setup above - the popup shows that too.
 "🐓 Roostr" tab group, Chrome's "is being debugged" bar shows on them, and Stop is in
 the popup while one works - and always on the icon's right-click menu.
 
-The popup's logins and agents using this Chrome need Roostr (the daemon and harness) on
-the same computer as Chrome; the side panel doesn't.
+Agents using this Chrome need Roostr (the daemon and harness) on the same computer as
+Chrome. The popup's logins and the side panel don't. Without Roostr here (no native host,
+or it doesn't answer), paste your account's private key into the side panel once (remote
+mode, below). Each pass then goes over your relay to your Roostr computer
+(pass-remote.js): the one the side panel picked, else the first to answer. Its Roostr
+answers it as the native host would (harness/src/pass.ts `passRequest`), and the popup's
+summary says "via <computer>".
 
 ## Remote mode: your Roostr from your host computer
 

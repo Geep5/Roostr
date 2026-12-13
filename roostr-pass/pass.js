@@ -9,6 +9,12 @@
 // - not signed in (or only with cookies Roostr already found dead): the
 //   badge asks the person to sign in; the sign-in's cookie change sends it.
 // Nothing is sent for a login that needs nothing.
+//
+// Without Roostr on this computer (no native host, or it doesn't answer), the
+// same pass goes over the account's relay to the person's Roostr computer
+// (pass-remote.js), once its key is pasted in the side panel.
+
+import { openHost } from "./pass-remote.js";
 
 export const HOST = "space.roostr.pass";
 
@@ -64,11 +70,30 @@ async function loginPrint(login, cookies) {
 /**
  * One pass over Roostr's logins: send what can be sent, and say for each
  * what the person sees. Returns { error?, logins: [{...login, state}] } with
- * state one of: connected, waiting, sent, sign_in, other_account.
+ * state one of: connected, waiting, sent, sign_in, other_account; `via` names
+ * the Roostr computer it went to over the relay, when it did.
  */
-export async function runPass() {
-  const watch = await ask({ type: "watch" });
-  if (!watch || watch.error) return { error: watch?.error ?? "no answer", unreachable: !!watch?.unreachable, logins: [] };
+export async function runPass({ openRemote = openHost } = {}) {
+  let send = ask;
+  let watch = await ask({ type: "watch" });
+  let remote = null;
+  if (!watch || watch.error) {
+    remote = await openRemote();
+    if (remote?.error) return { error: remote.error, logins: [] };
+    if (remote) {
+      send = remote.ask;
+      watch = await send({ type: "watch" });
+    }
+  }
+  try {
+    return await passOver(send, watch, remote);
+  } finally {
+    remote?.close();
+  }
+}
+
+async function passOver(send, watch, remote) {
+  if (!watch || watch.error) return { error: watch?.error ?? "no answer", unreachable: !remote && !!watch?.unreachable, logins: [] };
   const { sent = {} } = await chrome.storage.local.get("sent");
   const out = [];
   for (const login of watch.logins ?? []) {
@@ -89,7 +114,7 @@ export async function runPass() {
       out.push({ ...login, state: "sign_in" });
       continue;
     }
-    const answer = await ask({ type: "cookies", id: login.id, cookies });
+    const answer = await send({ type: "cookies", id: login.id, cookies });
     const status = answer?.status;
     if (status === "saved") {
       sent[login.id] = print;
@@ -105,7 +130,7 @@ export async function runPass() {
     }
   }
   await chrome.storage.local.set({ sent });
-  return { logins: out };
+  return { logins: out, ...(remote ? { via: remote.host.host } : {}) };
 }
 
 /** How many logins wait on the person. */

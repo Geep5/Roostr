@@ -29,6 +29,12 @@ working on a Roostr machine (Claude Code, Codex, …) start at
 odin build src -out:glon-odin -o:speed
 cd harness && bun install
 
+# Start the store once in record mode before anything else. Roostr's apps
+# (browser, desktop, iPhone) sync records by default; a store left in legacy
+# DAG mode never sees their changes, and they never see its. Record mode
+# sticks once the store has converted (GLON_RECORDS=0 forces legacy).
+GLON_RECORDS=1 ./glon-odin serve   # stop it (Ctrl-C) once it says "listening"
+
 # Keep Roostr running: the store, sync and harness start at boot (Linux) or
 # login (macOS) and come back when one crashes.
 bun run service install            # --web ../../RoostrWebsite also serves the web app on http://127.0.0.1:5190
@@ -36,13 +42,13 @@ bun run service logs               # follow every program; also: restart, uninst
 bun run pair                       # a fresh one-use pairing code, shown in the logs
 
 # Or by hand, in separate terminals; sync does not require an agent harness:
-./glon-odin serve            # API on http://127.0.0.1:7333 (GLON_DATA=~/.glon)
+./glon-odin serve            # API on http://127.0.0.1:7333 (GLON_DATA=~/.glon); record mode once converted
 ./glon-odin list             # object summaries
 ./glon-odin dump <objectId>  # computed state as JSON (parity testing)
 ./glon-odin records-check [objectId]  # offline record conversion dry run (docs/state-objects.md)
-GLON_RECORDS=1 ./glon-odin list   # record store mode: offline-only (docs/state-objects.md "Record mode")
+GLON_RECORDS=1 ./glon-odin list   # record store mode (docs/state-objects.md "Record mode")
 GLON_RECORDS=1 ./glon-odin journal  # record mode: the unsent patches
-cd harness && bun run sync
+cd harness && bun run sync         # record sync (recordsync.ts) when the store is in record mode, else legacy (nostrsync.ts)
 cd harness && bun run serve        # optional: agents and machine integrations
 
 # The single UI source is the sibling RoostrWebsite repository (GPUI, gpui/):
@@ -335,6 +341,18 @@ writes Signed out, Roostr Ext answers, and a run blocked by the login retries
 once it is Connected again. The first computer to deliver wins: its login waits
 for the serving computer's check (`cookie_meta.at` newer than `checked_at`).
 Chrome reads the native host's manifest from `<profile dir>/NativeMessagingHosts`.
+
+**Roostr Ext without Roostr on its computer.** Chrome can be on a computer that
+doesn't run Roostr at all. When the native host is missing or doesn't answer,
+and the account's private key has been pasted into Roostr Ext's side panel, the
+same pass goes over the account's relay instead (`roostr-pass/pass-remote.js`):
+a remote panel request `"pass"` (kind 25081, NIP-44 to the account itself,
+signed with its key; `harness/src/remote.ts`) to the computer the side panel
+picked, else the first that answers `who`. That computer's sync answers it with
+`passRequest` (`harness/src/pass.ts`): `{type: "watch"}` and `{type: "cookies",
+id, cookies}`, with the same answers as the native host's two routes. The login
+is saved there and checked by the credential's Served by computer as usual. The
+popup's summary then says which computer it went through ("via Mac Studio").
 
 `served_by` names the computer that looks after a credential: it keeps
 `status` (`missing` | `connecting` | `active` | `needs_auth` | `broken`),
