@@ -8,10 +8,10 @@
 // the person the badge counts them, a chime sounds and a notification says
 // which (again every 10 minutes while any still waits). A click on the
 // toolbar icon always opens the popup (popup.js): every login and what it
-// needs, and the side panel's two ways in - Chat about this site and Open
-// Roostr (sidepanel.js). Open Roostr is also on the icon's right-click menu
-// and ⌥⇧R. It also keeps the link agents use this Chrome through
-// (control.js) open.
+// needs, and Open Roostr. Open Roostr - there, on the icon's right-click menu
+// and ⌥⇧R alike - opens the side panel on the page's site: which space, then
+// its Website object's chat (sidepanel.js). It also keeps the link agents use
+// this Chrome through (control.js) open.
 
 import { loginOfNotification, needingYou, notificationFor, remindDue, waitingSince } from "./attention.js";
 import { panelAsk } from "./app.js";
@@ -73,9 +73,9 @@ async function goToLogin(id) {
   }
 }
 
-/** The whole of Roostr in the side panel of `windowId` (a menu item or the shortcut is the user gesture it needs). */
+/** Open Roostr: the side panel of `windowId` on the page's site (a menu item or the shortcut is the user gesture it needs). */
 function openRoostr(windowId) {
-  void chrome.storage.session.set({ panelAsk: panelAsk(windowId, "app") });
+  void chrome.storage.session.set({ panelAsk: panelAsk(windowId) });
   void chrome.sidePanel.open({ windowId }).catch((err) => console.warn("Roostr Ext side panel:", err));
 }
 
@@ -160,7 +160,7 @@ chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
   if (menuItemId === "roostr-resume") void resumeControl();
 });
 
-// ⌥⇧R: the whole of Roostr in the side panel.
+// ⌥⇧R: Open Roostr.
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "open-roostr" && tab?.windowId !== undefined) openRoostr(tab.windowId);
 });

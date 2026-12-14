@@ -1,6 +1,6 @@
 // The side panel's Roostr (sidepanel.js): which session it opens the local
-// web app with and how it hands it over, which of its two modes it shows,
-// and where in the app each goes. Pure, so bun can test it
+// web app with and how it hands it over, where in the app it goes, and which
+// space a site's chat is offered in first. Pure, so bun can test it
 // (harness/src/pass-extension.test.ts).
 
 /** A kept session is used until it has less than this left; then Roostr mints a new one. */
@@ -27,31 +27,33 @@ export function appRoute(app, route) {
   return `${base.replace(/\/$/, "")}/${route}${fragment}`;
 }
 
-/** "Chat about this site": the Website object's chat alone, the app's chat page (`/app/chat/<id>`). */
+/** The site's chat: the Website object's chat alone, the app's chat page (`/app/chat/<id>`). */
 export const chatRoute = (objectId) => `chat/${encodeURIComponent(objectId)}`;
 
 /** "Open in Roostr": the whole app on that object (`/app/object/<id>`). */
 export const objectRoute = (objectId) => `object/${encodeURIComponent(objectId)}`;
 
 /**
- * What the popup (or the icon's menu, ⌥⇧R) asks of the side panel of window `windowId`: "chat"
- * (Chat about this site) or "app" (Open Roostr). Kept as `panelAsk` in chrome.storage.session,
- * where the panel finds it when it opens and hears it when it is already open.
+ * Open Roostr (the popup, the icon's menu, ⌥⇧R) asks the side panel of window `windowId` to start
+ * over on the page's site: which space, then that space's Website object's chat. Kept as
+ * `panelAsk` in chrome.storage.session, where the panel finds it when it opens and hears it when
+ * it is already open.
  */
-export function panelAsk(windowId, view, now = Date.now()) {
-  return { windowId, view, at: now };
+export function panelAsk(windowId, now = Date.now()) {
+  return { windowId, at: now };
 }
 
-/** The view the panel of `windowId` shows for `ask`: what was asked of this window, else chat - the panel's main mode. */
-export function panelView(ask, windowId) {
-  return ask?.windowId === windowId && (ask.view === "chat" || ask.view === "app") ? ask.view : "chat";
+/** Whether `ask` is a new Open Roostr for the panel of `windowId` (not another window's, not the one it followed). */
+export function askedAgain(ask, windowId, followed) {
+  return ask?.windowId === windowId && ask.at !== followed?.at;
 }
 
 /**
- * The spaces a site's chat is offered in, in order: the space of the person's login for the site
- * first, then the space they picked last, then the rest as Roostr lists them.
+ * The spaces a site's chat is offered in, in order: the space last picked for this site first,
+ * then the space of the person's login for it, then the space picked last for any site, then the
+ * rest as Roostr lists them.
  */
-export function orderSpaces(spaces, suggested, remembered) {
-  const first = [suggested, remembered].filter((id, i, ids) => id && ids.indexOf(id) === i && spaces.some((s) => s.id === id));
+export function orderSpaces(spaces, { forSite = "", suggested = "", lastPicked = "" } = {}) {
+  const first = [forSite, suggested, lastPicked].filter((id, i, ids) => id && ids.indexOf(id) === i && spaces.some((s) => s.id === id));
   return [...first.map((id) => spaces.find((s) => s.id === id)), ...spaces.filter((s) => !first.includes(s.id))];
 }

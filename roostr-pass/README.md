@@ -38,29 +38,27 @@ answers), the logins come from this computer's Roostr through the native host in
 (`./glon-odin pass install`, the command shown while it's missing), with **Use my host
 computer** to go back. The badge, chime and notifications follow the same source.
 
-The popup's header has the side panel's two ways in (sidepanel.js):
+**Open Roostr** - the popup's header, the icon's right-click menu, or ⌥⇧R - opens the
+side panel on the page's site (sidepanel.js): it asks which space - the space you picked
+last for that site first, then the space of your login for it, then the one you picked
+last for any site, then the rest; always asked, so you can switch - then opens that
+space's 🌐 Website object for the site (one per site per space, whatever page of it;
+found, or made there: harness/src/websites.ts) in the app's chat page
+(`/app/chat/<id>`). A message that tags nobody goes to the space agent (or the Website's
+own agent, when it has one: harness/src/surfaces.ts websiteAgentFor); every agent of the
+space can be @-tagged. The bar above the chat names the site and space, with **Change
+space** and **Open in Roostr** - the whole app on that Website object, the one way to
+the whole app. A page that isn't a website (a new tab, chrome://) just opens Roostr.
 
-- **Chat about this site**: on a web page the panel first asks which space - the space
-  of your login for that site first, then the one you picked last, then the rest - then
-  opens that space's 🌐 Website object for the site (one per site per space, whatever
-  page of it; found, or made there: harness/src/websites.ts) in the app's chat page
-  (`/app/chat/<id>`). A message that tags nobody goes to the space agent (or the
-  Website's own agent, when it has one: harness/src/surfaces.ts websiteAgentFor); every
-  agent of the space can be @-tagged. The bar above the chat names the site and space,
-  with **Change space** and **Open in Roostr** (the whole app on that Website object). A
-  page that isn't a website (a new tab, chrome://) just opens Roostr.
-- **Open Roostr**: the whole app, as it opens - also on the icon's right-click menu,
-  and ⌥⇧R.
-
-Both show Roostr from your **host computer** - the one that serves your agents, say
+It shows Roostr from your **host computer** - the one that serves your agents, say
 the Mac Studio - over your relay (remote mode, below), whether or not this computer
-runs Roostr too. The panel stays where you are when you switch tabs; Chat about this
-site again goes to the new page's site.
+runs Roostr too. The panel stays where you are when you switch tabs; Open Roostr
+again goes to the new page's site.
 
 **Use Roostr on this computer** (on the panel's line, offered while this computer's
 web app answers at http://127.0.0.1:5190/app - `cd harness && bun run service install
---web <website repo>`) switches the panel to this computer's own Roostr, chat and Open
-Roostr alike, until **Use my host computer** switches it back (kept as `useLocalRoostr`
+--web <website repo>`) switches the panel to this computer's own Roostr, chat and the
+whole app alike, until **Use my host computer** switches it back (kept as `useLocalRoostr`
 in `chrome.storage.local`). There the app opens signed in by itself - Roostr mints a
 session for it through the extension's link (harness/src/pass-browser.ts appPairing)
 and the panel hands it over in the address (`#roostr-pair=`) - and the panel asks this
@@ -94,7 +92,7 @@ this computer's Roostr for anything:
 3. Roostr opens from https://roostr.space/app in bridge mode: every request it
    makes goes, encrypted to your own key (Nostr kind 25081, NIP-44), to that
    computer, whose own store answers it; its live changes come back the same way.
-   Chat about this site asks that computer for the site's spaces and Website object
+   Open Roostr asks that computer for the site's spaces and Website object
    the same way (`panel` requests, harness/src/remote.ts), then frames
    https://roostr.space/app/chat/<id>. The line under the app names the computer,
    says when it stops answering (no answer in 30 s), and has **Change computer** and

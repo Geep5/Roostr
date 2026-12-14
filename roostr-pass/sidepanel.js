@@ -1,15 +1,15 @@
-// Roostr in Chrome's side panel, in the view the popup (or the icon's menu,
-// ⌥⇧R) asked this window for (app.js panelAsk, panelView):
-//
-// - Chat about this site, the main view: on a web page it first asks which
-//   space - the space of the person's login for that site first, then the one
-//   picked last, then the rest - then opens that space's 🌐 Website object for
-//   the site, found or made there (harness/src/websites.ts), in the app's chat
-//   page (/app/chat/<id>): a message that tags nobody goes to the space agent
-//   (harness/src/surfaces.ts websiteAgentFor) and every agent of the space can
-//   be @-tagged. The bar above it changes the space, or opens the object in
-//   the whole app (Open in Roostr). A page that isn't a website opens Roostr.
-// - Open Roostr: the whole web app, as it opens.
+// Roostr in Chrome's side panel. However it is opened - the popup's Open
+// Roostr, the icon's right-click menu, ⌥⇧R (app.js panelAsk) - it starts on
+// the page's site: it asks which space - the space last picked for that site
+// first, then the space of the person's login for it, then the one picked
+// last for any site, then the rest - then opens that space's 🌐 Website
+// object for the site, found or made there (harness/src/websites.ts), in the
+// app's chat page (/app/chat/<id>): a message that tags nobody goes to the
+// Website's agent, else the space agent (harness/src/surfaces.ts
+// websiteAgentFor), and every agent of the space can be @-tagged. The bar
+// above it changes the space, or opens the object in the whole app (Open in
+// Roostr) - the one way to the whole app, but for a page that isn't a
+// website (a new tab, chrome://), which simply opens Roostr.
 //
 // Remote mode, the default (remote.js): the person's host computer - the one
 // serving their agents - over their relay. The panel asks for the account key
@@ -29,7 +29,7 @@
 // go over the same link. The popup's logins follow the same choice (pass.js
 // passMode).
 
-import { appRoute, chatRoute, objectRoute, orderSpaces, pairingUrl, panelView, sessionUsable } from "./app.js";
+import { appRoute, askedAgain, chatRoute, objectRoute, orderSpaces, pairingUrl, sessionUsable } from "./app.js";
 import { RelayPipe } from "./relay.js";
 import { Bridge, DEFAULT_RELAYS, HOST_TIMEOUT_MS, LOCAL_APP, addHost, appMessage, appOrigin, identity, newClientId, offersLocal, panelMode, parseKey, parseRelays, pipeFilter, remoteAppAddress, requestTags, seal, unseal } from "./remote.js";
 
@@ -123,17 +123,12 @@ async function pageUrl() {
 let opened = false;
 /** Roostr once it can be reached: `ask(method, params)` its panel requests, `frame(route)` the app at a route ("" as it opens). */
 let roostr = null;
-/** What was last asked of this window's panel (app.js panelAsk); null: nothing yet, the chat. */
+/** The Open Roostr this window's panel last followed (app.js panelAsk); null: none yet. */
 let asked = null;
 
-/** The view asked for, in Roostr. */
+/** The page's site in Roostr: which space, then its Website object's chat; a page that isn't a website opens Roostr. */
 async function go() {
-  if (panelView(asked, windowId) === "app") return roostr.frame("");
-  await chatAbout(await pageUrl());
-}
-
-/** Chat about the site at `url`: which space first; a page that isn't a website opens Roostr. */
-async function chatAbout(url) {
+  const url = await pageUrl();
   say("Finding this site in Roostr…");
   let found;
   try {
@@ -149,16 +144,16 @@ async function chatAbout(url) {
   await pickSpace(url, found.site, spaces, found.suggested);
 }
 
-/** Which space the site's chat is in: its Website object there is opened, or made there. */
+/** Which space the site's chat is in - always asked, the last one picked for the site first: its Website object there is opened, or made there. */
 async function pickSpace(url, site, spaces, suggested) {
-  const { websiteSpace = "" } = await chrome.storage.local.get("websiteSpace");
+  const { websiteSpace = "", siteSpaces = {} } = await chrome.storage.local.get(["websiteSpace", "siteSpaces"]);
   const status = el("p");
   const choose = async (space) => {
     status.textContent = space.website ? `Opening ${site}'s chat in ${space.name}…` : `Making ${site} in ${space.name}…`;
     try {
       const website = await roostr.ask("website_open", { url, space: space.id });
-      await chrome.storage.local.set({ websiteSpace: space.id });
-      showChat(url, site, space, website.id);
+      await chrome.storage.local.set({ websiteSpace: space.id, siteSpaces: { ...siteSpaces, [site]: space.id } });
+      showChat(site, space, website.id);
     } catch (err) {
       status.textContent = String(err?.message ?? err);
     }
@@ -169,33 +164,30 @@ async function pickSpace(url, site, spaces, suggested) {
     el(
       "div",
       { className: "spaces" },
-      ...orderSpaces(spaces, suggested, websiteSpace).map((s, i) =>
+      ...orderSpaces(spaces, { forSite: siteSpaces[site], suggested, lastPicked: websiteSpace }).map((s, i) =>
         el("button", { className: i === 0 ? "" : "secondary", title: s.website ? `${site}'s Website object in ${s.name}` : `Makes ${site}'s Website object in ${s.name}`, onclick: () => void choose(s) }, s.name, s.website ? "" : el("span", { className: "hint", textContent: " · new" })),
       ),
     ),
     status,
-    el("button", { textContent: "Just open Roostr", className: "plain", onclick: () => roostr.frame("") }),
   );
+  // The first space is the one to pick: Enter picks it.
+  message.querySelector(".spaces button")?.focus();
 }
 
 /** The Website object's chat, under a bar naming the site and space, with Change space and Open in Roostr. */
-function showChat(url, site, space, objectId) {
+function showChat(site, space, objectId) {
   roostr.frame(chatRoute(objectId));
   chatbar.replaceChildren(
     el("span", { className: "where", textContent: `🌐 ${site} · ${space.name}`, title: `${site}'s chat in ${space.name}` }),
-    el("button", { textContent: "Change space", className: "plain", onclick: () => void chatAbout(url) }),
+    el("button", { textContent: "Change space", className: "plain", onclick: () => void go() }),
     el("button", { textContent: "Open in Roostr", className: "secondary", title: "This Website object in the whole Roostr app", onclick: () => roostr.frame(objectRoute(objectId)) }),
   );
   chatbar.hidden = false;
 }
 
-/** Something went wrong on the way to the chat: what, with Try again and Just open Roostr. */
+/** Something went wrong on the way to the chat: what, with Try again. */
 function trouble(title, err) {
-  say(
-    el("strong", { textContent: title }),
-    String(err?.message ?? err),
-    el("div", { className: "spaces" }, el("button", { textContent: "Try again", onclick: () => void go() }), el("button", { textContent: "Just open Roostr", className: "secondary", onclick: () => roostr.frame("") })),
-  );
+  say(el("strong", { textContent: title }), String(err?.message ?? err), el("div", { className: "spaces" }, el("button", { textContent: "Try again", onclick: () => void go() })));
 }
 
 /** Which Roostr the panel shows from now on (remote.js panelMode): kept, and the panel starts again with it. */
@@ -428,18 +420,19 @@ function hostReady(host) {
   void go();
 }
 
-// A new ask for this window (the popup's Chat about this site or Open Roostr, the icon's menu,
-// ⌥⇧R), and - in local mode - the link coming up (Roostr started, Chrome woke): the panel follows.
+// Open Roostr again for this window (the popup, the icon's menu, ⌥⇧R): the panel starts over on
+// the page's site; and - in local mode - the link coming up (Roostr started, Chrome woke).
 chrome.storage.onChanged.addListener((change, area) => {
   if (area !== "session") return;
   if (change.link?.newValue?.connected) void open();
   const next = change.panelAsk?.newValue;
-  if (next?.windowId === windowId && next.at !== asked?.at) {
+  if (askedAgain(next, windowId, asked)) {
     asked = next;
     if (roostr) void go();
   }
 });
 
+// The Open Roostr that opened the panel is followed by its first go().
 const { panelAsk } = await chrome.storage.session.get("panelAsk");
-if (panelAsk?.windowId === windowId && panelAsk.at !== asked?.at) asked = panelAsk;
+if (askedAgain(panelAsk, windowId, asked)) asked = panelAsk;
 void open();

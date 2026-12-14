@@ -9,19 +9,18 @@ import { panelAsk } from "./app.js";
 // this Chrome with Stop (or Resume); what is missing while Roostr can't be
 // reached (the account key for the host computer, or - once the person chose
 // Roostr on this computer - the native host's one-time setup), with the switch
-// between the two; and the side panel's two ways in: Chat about this site (the
-// page's Website object's chat, after asking which space) and Open Roostr (the
-// whole app).
+// between the two; and Open Roostr in the header: the side panel on the page's
+// site - which space, then that space's Website object's chat (sidepanel.js).
 
 const out = document.getElementById("out");
 const summary = document.getElementById("summary");
 
-// The side panel, in this window, showing what was asked (app.js panelAsk). The window is known
-// before the click: Chrome opens a side panel only straight from the person's click, so nothing is
-// awaited before the open.
+// Open Roostr: the side panel, in this window, starting over on the page's site (app.js panelAsk).
+// The window is known before the click: Chrome opens a side panel only straight from the person's
+// click, so nothing is awaited before the open.
 const windowId = (await chrome.windows.getCurrent()).id;
-const openPanel = (view) => {
-  void chrome.storage.session.set({ panelAsk: panelAsk(windowId, view) });
+const openPanel = () => {
+  void chrome.storage.session.set({ panelAsk: panelAsk(windowId) });
   void chrome.sidePanel.open({ windowId }).then(() => window.close());
 };
 
@@ -81,7 +80,7 @@ function row(login) {
 /** The popup's buttons under a notice (attention.js connectionNotice). */
 const ACTIONS = {
   // The side panel opens on its key form while this Chrome has no key (sidepanel.js setup).
-  setup: () => el("button", { textContent: "Paste your key", title: "The side panel's setup: your account's private key, once", onclick: () => openPanel("app") }),
+  setup: () => el("button", { textContent: "Paste your key", title: "The side panel's setup: your account's private key, once", onclick: openPanel }),
   retry: () => el("button", { textContent: "Try again", onclick: recheck }),
   local: () => el("button", { className: "quiet", textContent: "Use Roostr on this computer", title: "This computer's own Roostr instead of your host computer's", onclick: () => void useRoostrHere(true) }),
   host: () => el("button", { className: "quiet", textContent: "Use my host computer", title: "Your host computer's Roostr, over your relay", onclick: () => void useRoostrHere(false) }),
@@ -155,5 +154,4 @@ async function renderControl() {
 void renderControl();
 chrome.storage.onChanged.addListener(() => void renderControl());
 
-document.getElementById("chat").onclick = () => openPanel("chat");
-document.getElementById("roostr").onclick = () => openPanel("app");
+document.getElementById("roostr").onclick = openPanel;

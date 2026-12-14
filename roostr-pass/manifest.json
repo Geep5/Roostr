@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Roostr Ext",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "description": "Your Roostr logins at a glance, a chat with your agents about the site you're on, and Roostr in Chrome's side panel.",
   "permissions": [
     "nativeMessaging",
@@ -57,7 +57,7 @@
         "default": "Alt+Shift+R",
         "mac": "Alt+Shift+R"
       },
-      "description": "Open Roostr in the side panel"
+      "description": "Open Roostr in the side panel: this site's chat in a space you pick"
     }
   }
 }

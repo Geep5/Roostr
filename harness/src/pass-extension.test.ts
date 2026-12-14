@@ -5,8 +5,8 @@
  * secret fields, page text, what counts as clickable, text matching), and,
  * in a real headless Chrome when this computer has one, what page.js lists
  * and clicks on a page of divs with click handlers - the popup's board of
- * every login (attention.js), the side panel's two views and where in the app
- * each goes (app.js) - and remote mode (remote.js, relay.js): the panel on a
+ * every login (attention.js), Open Roostr's site chat in the side panel and
+ * where in the app it goes (app.js) - and remote mode (remote.js, relay.js): the panel on a
  * computer without Roostr, carrying the app's requests and its own to the
  * person's serving computer over their relay.
  */
@@ -244,7 +244,7 @@ test("the panel opens the app with a kept session while it has an hour left, han
 	expect(JSON.parse(decodeURIComponent(url.split("#roostr-pair=")[1]))).toEqual(session);
 });
 
-test("Chat about this site opens the Website object's chat; Open in Roostr the whole app on it - locally signed in, remotely in bridge mode", () => {
+test("the site's chat is the Website object's chat page; Open in Roostr the whole app on it - locally signed in, remotely in bridge mode", () => {
 	const local = "http://127.0.0.1:5190/app";
 	expect(app.appRoute(local, app.chatRoute("website-x.com-abc"))).toBe("http://127.0.0.1:5190/app/chat/website-x.com-abc");
 	expect(app.appRoute(local, app.objectRoute("website-x.com-abc"))).toBe("http://127.0.0.1:5190/app/object/website-x.com-abc");
@@ -259,24 +259,28 @@ test("Chat about this site opens the Website object's chat; Open in Roostr the w
 	expect(app.appRoute(remote.REMOTE_APP, "")).toBe(remote.REMOTE_APP);
 });
 
-test("the panel shows what was asked of its own window - chat unless Open Roostr was - and offers the login's space first, then the last one picked", () => {
-	const ask = app.panelAsk(7, "app", 1_000);
-	expect(ask).toEqual({ windowId: 7, view: "app", at: 1_000 });
-	expect(app.panelView(ask, 7)).toBe("app");
-	expect(app.panelView(app.panelAsk(7, "chat", 2_000), 7)).toBe("chat");
-	// Another window's ask, nothing asked yet, or something unknown: the chat, the panel's main view.
-	expect(app.panelView(ask, 8)).toBe("chat");
-	expect(app.panelView(null, 7)).toBe("chat");
-	expect(app.panelView({ windowId: 7, view: "settings", at: 3 }, 7)).toBe("chat");
+test("Open Roostr - popup, menu, ⌥⇧R - starts its own window's panel over on the site, once per ask; the space last picked for the site comes first", () => {
+	const ask = app.panelAsk(7, 1_000);
+	expect(ask).toEqual({ windowId: 7, at: 1_000 });
+	// Every ask is the site's chat: there is no other view to ask for.
+	expect(app.askedAgain(ask, 7, null)).toBe(true);
+	expect(app.askedAgain(app.panelAsk(7, 2_000), 7, ask)).toBe(true);
+	// The ask the panel already followed, another window's, or none: nothing to start over.
+	expect(app.askedAgain(ask, 7, ask)).toBe(false);
+	expect(app.askedAgain(ask, 8, null)).toBe(false);
+	expect(app.askedAgain(undefined, 7, null)).toBe(false);
 
-	const spaces = [{ id: "a", name: "Farwell Castle" }, { id: "b", name: "Matcherino" }, { id: "c", name: "Vindicci" }];
-	expect(ids(app.orderSpaces(spaces, "c", "b"))).toEqual(["c", "b", "a"]);
-	expect(ids(app.orderSpaces(spaces, "", "b"))).toEqual(["b", "a", "c"]);
-	expect(ids(app.orderSpaces(spaces, "b", "b"))).toEqual(["b", "a", "c"]);
-	expect(ids(app.orderSpaces(spaces, "gone", "c"))).toEqual(["c", "a", "b"]);
+	const spaces = [{ id: "a", name: "Farwell Castle" }, { id: "b", name: "Matcherino" }, { id: "c", name: "Vindicci" }, { id: "d", name: "Gnomon" }];
+	// The space picked last for this site, then the login's, then the one picked last for any site.
+	expect(ids(app.orderSpaces(spaces, { forSite: "d", suggested: "c", lastPicked: "b" }))).toEqual(["d", "c", "b", "a"]);
+	expect(ids(app.orderSpaces(spaces, { suggested: "c", lastPicked: "b" }))).toEqual(["c", "b", "a", "d"]);
+	expect(ids(app.orderSpaces(spaces, { lastPicked: "b" }))).toEqual(["b", "a", "c", "d"]);
+	expect(ids(app.orderSpaces(spaces, { forSite: "b", suggested: "b", lastPicked: "b" }))).toEqual(["b", "a", "c", "d"]);
+	// A space that is gone is skipped.
+	expect(ids(app.orderSpaces(spaces, { forSite: "gone", suggested: "c" }))).toEqual(["c", "a", "b", "d"]);
 	// Nothing to go on: Roostr's own order.
-	expect(ids(app.orderSpaces(spaces, "", "gone"))).toEqual(["a", "b", "c"]);
-	expect(ids(app.orderSpaces(spaces, "", ""))).toEqual(["a", "b", "c"]);
+	expect(ids(app.orderSpaces(spaces, { lastPicked: "gone" }))).toEqual(["a", "b", "c", "d"]);
+	expect(ids(app.orderSpaces(spaces))).toEqual(["a", "b", "c", "d"]);
 });
 
 // ── Remote mode ──────────────────────────────────────────────────────────
