@@ -6,10 +6,13 @@ Roostr agents about the site you're on, the Roostr app in Chrome's side panel, a
 lent to your Roostr agents that list the `browser` tool.
 
 1. `chrome://extensions` → Developer mode → **Load unpacked** → this folder.
-2. Copy the id Chrome shows on Roostr Ext's card, then from the Roostr folder:
-   `./glon-odin pass install <extension-id>` (the popup shows this command, with a
-   Copy button, until it's done).
-3. Reload Roostr Ext.
+2. Open the side panel (the popup's **Open Roostr**, or **Paste your key** while the
+   popup asks for it) and paste your account's private key once: logins and the
+   panel then come from your host computer (remote mode, below).
+3. On a computer that runs Roostr itself, for agents using this Chrome (and for
+   **Use Roostr on this computer** in the popup): copy the id Chrome shows on Roostr
+   Ext's card, then from the Roostr folder `./glon-odin pass install <extension-id>`,
+   and reload Roostr Ext.
 
 **The toolbar icon** always opens the popup (popup.js): a board of every browser login
 Roostr Ext handles - **Connected ✅**, **Checking ⏳** (just sent, or waiting for the
@@ -21,6 +24,19 @@ site first if its login page just sends you back. When one starts needing you a 
 sounds and a Chrome notification says which (click it to sign in) - right away, then
 every 10 minutes until you've signed in - and the badge counts them. Roostr's own
 "Logins" query lists every login with its status too.
+
+**Where the logins come from** is the side panel's choice (pass.js `passMode`): your
+host computer over your relay by default (pass-remote.js: the computer the side panel
+picked, else the first to answer), whose Roostr answers as the native host would
+(harness/src/pass.ts `passRequest`, a `panel` request "pass": the watch list, and the
+cookies of a sign-in made in this Chrome); the popup's summary says "via <computer>".
+So the popup works on a computer without Roostr. Without the key yet it says so, with
+**Paste your key** (the side panel's key form); a host computer that doesn't answer is
+named, with **Try again**. Once you chose **Use Roostr on this computer** (the panel's
+line, or the popup when your host computer can't be reached and this computer's Roostr
+answers), the logins come from this computer's Roostr through the native host instead
+(`./glon-odin pass install`, the command shown while it's missing), with **Use my host
+computer** to go back. The badge, chime and notifications follow the same source.
 
 The popup's header has the side panel's two ways in (sidepanel.js):
 
@@ -50,22 +66,16 @@ session for it through the extension's link (harness/src/pass-browser.ts appPair
 and the panel hands it over in the address (`#roostr-pair=`) - and the panel asks this
 computer's Roostr for the site's spaces and Website object over the same link
 ("website", "website_open"). Chosen while that web app is off, the panel uses the host
-computer.
+computer; the popup's logins come from this computer's Roostr either way.
 
 **When something else needs you** - an agent in control of this Chrome (Stop), or the
-one-time setup above - the popup shows that too.
+setup above - the popup shows that too.
 
 **Agents using this Chrome** (control.js, page.js): their tabs open in the
 "🐓 Roostr" tab group, Chrome's "is being debugged" bar shows on them, and Stop is in
-the popup while one works - and always on the icon's right-click menu.
-
-Agents using this Chrome need Roostr (the daemon and harness) on the same computer as
-Chrome. The popup's logins and the side panel don't. Without Roostr here (no native host,
-or it doesn't answer), paste your account's private key into the side panel once (remote
-mode, below). Each pass then goes over your relay to your Roostr computer
-(pass-remote.js): the one the side panel picked, else the first to answer. Its Roostr
-answers it as the native host would (harness/src/pass.ts `passRequest`), and the popup's
-summary says "via <computer>".
+the popup while one works - and always on the icon's right-click menu. They need Roostr
+(the daemon and harness) on the same computer as Chrome, linked through the native host
+(step 3); the popup's logins and the side panel don't.
 
 ## Remote mode: your Roostr from your host computer
 

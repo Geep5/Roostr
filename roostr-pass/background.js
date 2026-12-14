@@ -1,7 +1,11 @@
 // Roostr Ext's service worker: runs a pass (pass.js) when Chrome starts,
-// every minute while it is open, and a few seconds after a watched site's
-// signed-in cookie changes (the person just signed in). While a login waits
-// on the person the badge counts them, a chime sounds and a notification says
+// every minute while it is open, a few seconds after a watched site's
+// signed-in cookie changes (the person just signed in), and whenever where
+// Roostr is changes (the account key, its relays or computer, or the choice
+// of Roostr on this computer). A pass asks the person's host computer over
+// the relay, or this computer's Roostr once the person chose it; the badge,
+// chime and notifications follow whichever answered. While a login waits on
+// the person the badge counts them, a chime sounds and a notification says
 // which (again every 10 minutes while any still waits). A click on the
 // toolbar icon always opens the popup (popup.js): every login and what it
 // needs, and the side panel's two ways in - Chat about this site and Open
@@ -161,11 +165,14 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "open-roostr" && tab?.windowId !== undefined) openRoostr(tab.windowId);
 });
 
-// Stop and Resume: the icon's menu follows.
-chrome.storage.onChanged.addListener((change) => {
+/** What a pass depends on, in chrome.storage.local: which Roostr, and how to reach the host computer. */
+const PASS_SOURCE = ["useLocalRoostr", "remoteKey", "remoteRelays", "remoteHost"];
+
+chrome.storage.onChanged.addListener((change, area) => {
+  // Stop and Resume: the icon's menu follows.
   if (change.stopped) void refreshMenu();
-  // The account key just pasted in the side panel: without Roostr here, logins go over the relay now.
-  if (change.remoteKey?.newValue) void pass();
+  // The key just pasted (or forgotten), another computer picked, Roostr on this computer chosen: a pass from there now.
+  if (area === "local" && PASS_SOURCE.some((key) => key in change)) void pass();
 });
 
 chrome.debugger.onDetach.addListener((source, reason) => void debuggerDetached(source, reason));

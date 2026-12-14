@@ -1,22 +1,26 @@
 // Roostr Ext: what the extension does, kept apart from Chrome's events so
 // background.js and the popup share it.
 //
-// Roostr (this computer's harness, through `glon-odin` as Chrome's native
-// host) lists every browser login of the person's spaces and whether it needs
-// a fresh one (harness/src/pass.ts). For each that does:
+// Roostr lists every browser login of the person's spaces and whether it
+// needs a fresh one (harness/src/pass.ts). For each that does:
 // - signed in to its site here: its cookies go to Roostr once - never the
 //   same cookies twice, so a login that failed is not sent again;
 // - not signed in (or only with cookies Roostr already found dead): the
 //   badge asks the person to sign in; the sign-in's cookie change sends it.
 // Nothing is sent for a login that needs nothing.
 //
-// Without Roostr on this computer (no native host, or it doesn't answer), the
-// same pass goes over the account's relay to the person's Roostr computer
-// (pass-remote.js), once its key is pasted in the side panel.
+// Which Roostr, as in the side panel (sidepanel.js): the person's host
+// computer over the account's relay (pass-remote.js, the key pasted in the
+// side panel), the default; this computer's Roostr, through `glon-odin` as
+// Chrome's native host, only when the person chose "Use Roostr on this
+// computer" (`useLocalRoostr`). Signing in always happens in this Chrome.
 
 import { openHost } from "./pass-remote.js";
 
 export const HOST = "space.roostr.pass";
+
+/** What a pass in remote mode says while this Chrome has no account key. */
+export const NO_KEY = "Roostr Ext has no account key yet: paste it in the side panel to reach your host computer.";
 
 /** Ask this computer's Roostr; an answer with `error` when it can't be reached. */
 export async function ask(message) {
@@ -68,32 +72,50 @@ async function loginPrint(login, cookies) {
 }
 
 /**
- * One pass over Roostr's logins: send what can be sent, and say for each
- * what the person sees. Returns { error?, logins: [{...login, state}] } with
- * state one of: connected, waiting, sent, sign_in, other_account; `via` names
- * the Roostr computer it went to over the relay, when it did.
+ * Which Roostr a pass asks: "local" (this computer's, through the native host) once the person
+ * chose "Use Roostr on this computer" (`useLocalRoostr`, the side panel's choice too), else
+ * "remote" (their host computer over the relay).
  */
-export async function runPass({ openRemote = openHost } = {}) {
-  let send = ask;
-  let watch = await ask({ type: "watch" });
-  let remote = null;
-  if (!watch || watch.error) {
-    remote = await openRemote();
-    if (remote?.error) return { error: remote.error, logins: [] };
-    if (remote) {
-      send = remote.ask;
-      watch = await send({ type: "watch" });
-    }
+export async function passMode(storage = chrome.storage.local) {
+  const { useLocalRoostr = false } = await storage.get("useLocalRoostr");
+  return useLocalRoostr ? "local" : "remote";
+}
+
+/** Whether this computer's Roostr answers through the native host: remote mode then offers it. */
+async function localAnswers() {
+  const answer = await ask({ type: "watch" });
+  return !!answer && !answer.error;
+}
+
+/**
+ * One pass over Roostr's logins: send what can be sent, and say for each
+ * what the person sees. Returns { mode, error?, logins: [{...login, state}] }
+ * with state one of: connected, waiting, sent, sign_in, other_account.
+ * Remote mode: `via` names the host computer; `needsKey` while this Chrome has
+ * no account key; `localOffered` when it failed and this computer's Roostr
+ * answers. Local mode: `unreachable` when the native host isn't installed.
+ */
+export async function runPass({ openRemote = openHost, storage = chrome.storage.local } = {}) {
+  if ((await passMode(storage)) === "local") {
+    const watch = await ask({ type: "watch" });
+    if (!watch || watch.error) return { mode: "local", error: watch?.error ?? "no answer", unreachable: !!watch?.unreachable, logins: [] };
+    return { mode: "local", ...(await passOver(ask, watch)) };
+  }
+  const remote = await openRemote({ storage });
+  if (!remote || remote.error) {
+    return { mode: "remote", error: remote?.error ?? NO_KEY, ...(remote ? {} : { needsKey: true }), localOffered: await localAnswers(), logins: [] };
   }
   try {
-    return await passOver(send, watch, remote);
+    const watch = await remote.ask({ type: "watch" });
+    if (!watch || watch.error) return { mode: "remote", via: remote.host.host, error: watch?.error ?? "no answer", localOffered: await localAnswers(), logins: [] };
+    return { mode: "remote", via: remote.host.host, ...(await passOver(remote.ask, watch)) };
   } finally {
-    remote?.close();
+    remote.close();
   }
 }
 
-async function passOver(send, watch, remote) {
-  if (!watch || watch.error) return { error: watch?.error ?? "no answer", unreachable: !remote && !!watch?.unreachable, logins: [] };
+/** The pass itself over Roostr's `watch` answer, cookies going out through `send`. */
+async function passOver(send, watch) {
   const { sent = {} } = await chrome.storage.local.get("sent");
   const out = [];
   for (const login of watch.logins ?? []) {
@@ -130,7 +152,7 @@ async function passOver(send, watch, remote) {
     }
   }
   await chrome.storage.local.set({ sent });
-  return { logins: out, ...(remote ? { via: remote.host.host } : {}) };
+  return { logins: out };
 }
 
 /** How many logins wait on the person. */

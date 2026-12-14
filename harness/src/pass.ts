@@ -15,10 +15,12 @@
  *   writes Connected or signed out; a blocked run retries once it is
  *   Connected (schedule.ts retryUnblockedRuns).
  *
- * - The same two over the relay, from Roostr Ext on a computer without
- *   Roostr: a remote panel request "pass" (remote.ts, signed with the
- *   account key the extension holds) answered by passRequest below, with
- *   the native host's messages and answers.
+ * - The same two over the relay, from Roostr Ext in remote mode - its
+ *   default, Chrome on any computer asking the person's host computer: a
+ *   remote panel request "pass" (remote.ts remotePanel, signed with the
+ *   account key the extension holds) answered by passRequest below, with the
+ *   native host's messages and answers. Nothing else of Roostr Ext's native
+ *   host (the `browser` tool's ticket) goes over the relay.
  *
  * The status a failing run or check leaves is the request: nothing is sent
  * unless a credential needs it, the same cookies never twice, and the first

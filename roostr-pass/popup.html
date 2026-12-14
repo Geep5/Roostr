@@ -180,6 +180,16 @@
         overflow-wrap: anywhere;
         user-select: all;
       }
+      /* A notice's buttons: what to do about it. */
+      .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .buttons:empty {
+        display: none;
+      }
       /* Who controls this Chrome, with Stop: above the logins while it matters. */
       #control:empty {
         display: none;

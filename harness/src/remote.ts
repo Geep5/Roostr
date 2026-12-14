@@ -9,14 +9,15 @@
  * also `["m", <machine_id>]`; every answer carries the client's `c`.
  *
  *   who                    → here {machine, host}
- *   req {id,method,path,body} → res {id,status,body} | {id,status:0,error}
  *   panel {id,method,params} → res {id,status:200,body: the value as JSON}
- *                            | {id,status:0,error}: the side panel's own
- *                            requests (websites.ts websiteRequest - the
- *                            spaces for the page's site, its Website
- *                            object in one), as the extension's link has
- *   events {ttl}           → event {data} per store event-stream payload,
- *                            until ttl passes without a renewal
+ *                            | {id,status:0,error}: Roostr Ext's own
+ *                            requests (remotePanel): the side panel's
+ *                            (websites.ts websiteRequest - the spaces for
+ *                            the page's site, its Website object in one)
+ *                            and the popup's logins ("pass", pass.ts
+ *                            passRequest: the watch list, a sign-in made in
+ *                            that Chrome), as the extension's link and
+ *                            native host have them
  *
  * A body over 24 000 characters (or too big for one event) goes in parts
  * `{part, parts}` (0-based); an event's parts share an `eid`.
@@ -82,7 +83,7 @@ export interface RemoteDeps {
 	host: () => Promise<string>;
 	/** A request to the store, authenticated; `path` starts with /api/. */
 	store: (path: string, init?: RequestInit) => Promise<Response>;
-	/** The side panel's own request (websites.ts websiteRequest; "pass": Roostr Ext's logins, pass.ts passRequest): its value, or an error saying why not. */
+	/** Roostr Ext's own request (remotePanel): its value, or an error saying why not. */
 	panel: (method: string, params: Record<string, unknown>) => Promise<unknown>;
 	/** Hand a signed event to the relays. */
 	send: (event: Event) => Promise<void>;
@@ -360,6 +361,15 @@ export function pacedSend(
 	};
 }
 
+/**
+ * Roostr Ext's own requests over the relay: "pass" (the popup's logins, pass.ts passRequest - only
+ * its watch list and a cookie delivery, checked as GET /pass/watch and POST /pass/cookies are),
+ * else the side panel's (websites.ts websiteRequest: "website", "website_open"). Nothing else.
+ */
+export function remotePanel(method: string, params: Record<string, unknown>): Promise<unknown> {
+	return method === "pass" ? passRequest(params) : websiteRequest(method, params);
+}
+
 /** Connect to the account's relays and answer; throws when no relay can be reached. */
 async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 	const machine = await machineId();
@@ -377,8 +387,7 @@ async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 			return (mine && str(mine.fields, "name")) || hostname();
 		},
 		store: (path, init) => apiFetch(`${API}${path}`, init),
-		// Roostr Ext on a computer without Roostr sends its logins this way (pass.ts).
-		panel: (method, params) => (method === "pass" ? passRequest(params) : websiteRequest(method, params)),
+		panel: remotePanel,
 		send: pacedSend((event) => Promise.any(pool.publish(id.relays, event))),
 	});
 	pool.subscribeMany(id.relays, answerer.filter(), { onevent: (event) => void answerer.receive(event) });

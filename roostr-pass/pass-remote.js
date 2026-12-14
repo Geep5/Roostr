@@ -1,8 +1,9 @@
-// Roostr Ext's logins without Roostr on this computer: a pass (pass.js) goes over the account's
-// relay to the person's Roostr computer - the remote pipe of remote.js and relay.js, signed with
-// the key pasted in the side panel - whose harness answers it as the native host would
-// (harness/src/pass.ts passRequest, a panel request "pass"). The computer is the one the side
-// panel picked (`remoteHost`), else the first to answer `who`. A client id of its own
+// Roostr Ext's logins from the person's host computer (remote mode, pass.js passMode, the
+// default): a pass goes over the account's relay - the remote pipe of remote.js and relay.js,
+// signed with the key pasted in the side panel - to the host's harness, which answers it as the
+// native host would (harness/src/pass.ts passRequest, a panel request "pass": the watch list,
+// and a sign-in made in this Chrome delivered there). The computer is the one the side panel
+// picked (`remoteHost`), else the first to answer `who`. A client id of its own
 // (`passClientId`): the side panel's answers and the pass's never cross.
 
 import { DEFAULT_RELAYS, HOST_TIMEOUT_MS, Parts, addHost, identity, newClientId, pipeFilter, requestTags, seal, unseal } from "./remote.js";
@@ -68,6 +69,8 @@ export async function openHost({ storage = chrome.storage.local, Pipe = RelayPip
       waiting.set(rid, (res) => {
         timers.clearTimeout(timer);
         waiting.delete(rid);
+        // A Roostr from before 2.7 knows only the side panel's own requests.
+        if (res.error === 'unknown request "pass"') return resolve({ error: `${host.host}'s Roostr is older than Roostr Ext: pull Roostr there and restart it (bun run service restart).` });
         if (res.error || res.status !== 200) return resolve({ error: res.error || `${host.host} answered ${res.status}` });
         try {
           resolve(JSON.parse(res.body));

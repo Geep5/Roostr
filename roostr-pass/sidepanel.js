@@ -26,7 +26,8 @@
 // (harness/src/pass-browser.ts appPairing), kept here until it nears its end,
 // and the panel hands it to the app in the address's fragment
 // (`#roostr-pair=`), which the app stores and clears. The panel's own requests
-// go over the same link.
+// go over the same link. The popup's logins follow the same choice (pass.js
+// passMode).
 
 import { appRoute, chatRoute, objectRoute, orderSpaces, pairingUrl, panelView, sessionUsable } from "./app.js";
 import { RelayPipe } from "./relay.js";

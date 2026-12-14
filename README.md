@@ -325,34 +325,35 @@ Credentials made before keys were properties still carry `key_fields` and
 `session` JSON property is converted to `cookie_*` by the computer serving it.
 
 **Browser sign-ins come from Roostr Ext.** The Roostr Ext Chrome extension
-(`roostr-pass/`) brings them from the person's own Chrome: it talks to this
-computer through `glon-odin` in Chrome's native-host mode (`src/pass_host.odin`;
-register it once with `./glon-odin pass install <extension-id>`), which
-forwards to the harness's service-only `GET /pass/watch` and `POST /pass/cookies`
-(`harness/src/pass.ts`). The watch list is every browser-login credential (a
-login page and signed-in cookie; not Google) and whether it needs a fresh login:
-signed out or never filled in, with no delivered login still waiting for its
-check. For each that does, Roostr Ext sends that site's cookies once if Chrome
-is signed in to it - never the same cookies twice, never another account's (X's
-`twid`) - and otherwise badges its icon until the person signs in, whose cookie
-change sends it. The status a failing run or check leaves is the request: a run
-that meets a login wall writes `check_requested`, the serving computer's check
-writes Signed out, Roostr Ext answers, and a run blocked by the login retries
-once it is Connected again. The first computer to deliver wins: its login waits
-for the serving computer's check (`cookie_meta.at` newer than `checked_at`).
-Chrome reads the native host's manifest from `<profile dir>/NativeMessagingHosts`.
+(`roostr-pass/`) brings them from the person's own Chrome. Its pass asks Roostr
+for the watch list: every browser-login credential (a login page and signed-in
+cookie; not Google) and whether it needs a fresh login - signed out or never
+filled in, with no delivered login still waiting for its check. For each that
+does, Roostr Ext sends that site's cookies once if Chrome is signed in to it -
+never the same cookies twice, never another account's (X's `twid`) - and
+otherwise badges its icon until the person signs in, whose cookie change sends
+it. The status a failing run or check leaves is the request: a run that meets a
+login wall writes `check_requested`, the serving computer's check writes Signed
+out, Roostr Ext answers, and a run blocked by the login retries once it is
+Connected again. The first computer to deliver wins: its login waits for the
+serving computer's check (`cookie_meta.at` newer than `checked_at`).
 
-**Roostr Ext without Roostr on its computer.** Chrome can be on a computer that
-doesn't run Roostr at all. When the native host is missing or doesn't answer,
-and the account's private key has been pasted into Roostr Ext's side panel, the
-same pass goes over the account's relay instead (`roostr-pass/pass-remote.js`):
-a remote panel request `"pass"` (kind 25081, NIP-44 to the account itself,
-signed with its key; `harness/src/remote.ts`) to the computer the side panel
-picked, else the first that answers `who`. That computer's sync answers it with
-`passRequest` (`harness/src/pass.ts`): `{type: "watch"}` and `{type: "cookies",
-id, cookies}`, with the same answers as the native host's two routes. The login
-is saved there and checked by the credential's Served by computer as usual. The
-popup's summary then says which computer it went through ("via Mac Studio").
+**Which Roostr a pass asks** is the side panel's choice (`roostr-pass/pass.js`
+`passMode`). By default, the person's host computer over the account's relay
+(`roostr-pass/pass-remote.js`), so Chrome's own computer needs no Roostr: a
+remote panel request `"pass"` (kind 25081, NIP-44 to the account itself, signed
+with the key pasted in the side panel; `harness/src/remote.ts` `remotePanel`)
+to the computer the side panel picked, else the first that answers `who`. That
+computer's sync answers it with `passRequest` (`harness/src/pass.ts`) -
+`{type: "watch"}` and `{type: "cookies", id, cookies}`, checked and answered as
+the native host's two routes are, and nothing else. The login is saved there
+and checked by the credential's Served by computer as usual; the popup's summary
+names the computer ("via Mac Studio"). Once the person chose **Use Roostr on
+this computer** (`useLocalRoostr`), the pass asks this computer's Roostr instead,
+through `glon-odin` in Chrome's native-host mode (`src/pass_host.odin`; register
+it once with `./glon-odin pass install <extension-id>`), which forwards to the
+harness's service-only `GET /pass/watch` and `POST /pass/cookies`. Chrome reads
+the native host's manifest from `<profile dir>/NativeMessagingHosts`.
 
 `served_by` names the computer that looks after a credential: it keeps
 `status` (`missing` | `connecting` | `active` | `needs_auth` | `broken`),

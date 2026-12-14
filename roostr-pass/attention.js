@@ -42,6 +42,32 @@ export function boardSummary(result) {
 }
 
 /**
+ * What the popup says instead of the board when a pass didn't reach Roostr (pass.js runPass): the
+ * line under its title, a title and words, whether the native host's install command goes under
+ * them, and its buttons - "setup" (the side panel's key form), "retry", "local" (Use Roostr on this
+ * computer) and "host" (Use my host computer).
+ */
+export function connectionNotice(result) {
+  if (result.mode === "local") {
+    return result.unreachable
+      ? { summary: "Not connected to this computer", title: "Connect Roostr Ext to Roostr", text: "You chose Roostr on this computer. Run this once in your Roostr folder, then reload Roostr Ext in chrome://extensions:", command: true, actions: ["host"] }
+      : { summary: "Not connected to this computer", title: "Roostr didn't answer", text: result.error, command: false, actions: ["host"] };
+  }
+  if (result.mode !== "remote") return { summary: "Roostr Ext didn't answer", title: "Roostr Ext didn't answer", text: result.error, command: false, actions: ["retry"] };
+  const local = result.localOffered ? ["local"] : [];
+  if (result.needsKey) {
+    return {
+      summary: "Not connected to your host computer",
+      title: "Connect to your host computer",
+      text: "Your logins come from your host computer - the one serving your agents - over your relay. Paste your account's private key in the side panel once.",
+      command: false,
+      actions: ["setup", ...local],
+    };
+  }
+  return { summary: "Not connected to your host computer", title: `No logins from ${result.via || "your host computer"}`, text: result.error, command: false, actions: ["retry", ...local] };
+}
+
+/**
  * When each waiting login started waiting: `since` kept, logins no longer waiting dropped, new
  * ones stamped `now` - so the icon takes the person to them first in, first out.
  */
