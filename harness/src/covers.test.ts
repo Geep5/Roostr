@@ -411,3 +411,14 @@ test("every space you own gets a blank OpenAI credential served here, the Cover 
 	await seedSpaceDefaults();
 	expect(objects.size).toBe(count);
 });
+
+test("a space's own page gets its cover too: it is its own space (it has no channel field)", async () => {
+	world("sk-test-123");
+	const space = objects.get(SPACE)!;
+	delete space.fields.channel;
+	space.fields[COVER_REQUEST_KEY] = { mapValue: { entries: { at: { intValue: 1 }, prompt: sv("an esports arena") } } };
+	await takeCoverRequest(await fetchObject(SPACE));
+	expect(seen.map((s) => s.path)).toEqual(["/v1/images/generations"]);
+	expect(objects.get(SPACE)!.fields[COVER_REQUEST_KEY]).toBeUndefined();
+	expect(objects.get(SPACE)!.fields.cover?.linkValue?.targetId).toBeDefined();
+});

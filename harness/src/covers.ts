@@ -125,9 +125,14 @@ async function shownValue(format: string, v: ValueJSON): Promise<string> {
  * visible properties; the cover's own two and a credential's secrets left
  * out) and the first {@link BODY_CHARS} characters of its text.
  */
+/** The space a page is in: a space's own page (type `channel`) is its own space - it has no `channel` field. */
+export function spaceOf(page: Pick<ObjectJSON, "id" | "typeKey" | "fields">): string {
+	return page.typeKey === "channel" ? page.id : str(page.fields, "channel");
+}
+
 export async function pageBrief(page: ObjectJSON): Promise<string> {
 	const obj = hideCredentialSecrets(page);
-	const space = str(obj.fields, "channel");
+	const space = spaceOf(obj);
 	const [relations, types] = await Promise.all([queryAll({ type: "relation" }), queryAll({ type: "type" })]);
 	const inSpace = (r: { fields: Record<string, ValueJSON> }) => str(r.fields, "channel") === space;
 	const typeName = str(types.find((t) => inSpace(t) && str(t.fields, "key") === obj.typeKey)?.fields ?? {}, "name") || obj.typeKey;
@@ -182,7 +187,7 @@ async function stillAsked(pageId: string, at: number): Promise<boolean> {
 }
 
 async function runCoverRequest(page: ObjectJSON, ask: Record<string, ValueJSON>): Promise<void> {
-	const space = str(page.fields, "channel");
+	const space = spaceOf(page);
 	const cred = spaceCredential(await queryAll({ type: CREDENTIAL_TYPE }), space, OPENAI_SERVICE);
 	const me = await machineId();
 	if (!cred || (await pinOf(cred.fields)) !== me) return;
