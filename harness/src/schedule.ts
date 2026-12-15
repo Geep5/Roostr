@@ -333,7 +333,9 @@ const autoRetried = new Set<string>();
 
 /**
  * A run a login blocked - its Error names a credential signed out, or a
- * service the agent had no credential for - is retried once that is fixed:
+ * service the agent had no credential for, or it is an open run whose last
+ * message (quoted in its stuck Error) names one of its agent's logins - is
+ * retried once that is fixed:
  * the named credential is active again and was reconnected since the run,
  * or the agent now lists an active credential for the service. It says so
  * in the object's chat ("↻ retried because …"), then asks for a run the
@@ -357,8 +359,12 @@ async function retryBlocked(): Promise<number> {
 		if (running.has(d.id) || autoRetried.has(key)) continue;
 		const obj = await fetchObject(d.id).catch(() => null);
 		if (!obj || obj.deleted || obj.fields[RUN_REQUEST_KEY]) continue;
-		const blocked = parseIssuesBadge(str(obj.fields, "error"));
-		if (!blocked) continue;
+		const error = str(obj.fields, "error");
+		const badged = parseIssuesBadge(error);
+		// An open run whose agent said a login needs reconnecting itself ("Matcherino - Sharky needs
+		// Reconnect") carries the stuck badge, its last message quoted: the logins it names count.
+		const stuck = !badged && error.startsWith(STUCK_BADGE);
+		if (!badged && !stuck) continue;
 		const ranAt = obj.fields["repeat"]?.mapValue?.entries?.["last_run"]?.mapValue?.entries?.["at"]?.intValue ?? 0;
 		const owner = await ownerOf(obj);
 		const agent = owner ? await fetchObject(owner.agentId).catch(() => null) : null;
@@ -366,8 +372,10 @@ async function retryBlocked(): Promise<number> {
 		const active = (await Promise.all(agentCredentialIds(agent).map((id) => fetchObject(id).catch(() => null)))).filter(
 			(c): c is ObjectJSON => !!c && !c.deleted && str(c.fields, "status") === "active",
 		);
+		const named = (c: ObjectJSON) => str(c.fields, "name");
+		const blocked = badged ?? { signedOut: active.map(named).filter((name) => name && error.includes(name)), missing: [] };
 		// Reconnected since the run: a login that stayed "active" yet hit a sign-in wall is not fixed by waiting.
-		const reconnected = blocked.signedOut.map((name) => active.find((c) => str(c.fields, "name") === name && c.updatedAt > ranAt));
+		const reconnected = blocked.signedOut.map((name) => active.find((c) => named(c) === name && c.updatedAt > ranAt));
 		const added = blocked.missing.map((service) => active.find((c) => str(c.fields, "service") === service));
 		const fixed = [...reconnected, ...added];
 		if (fixed.length === 0 || fixed.some((c) => !c)) continue;

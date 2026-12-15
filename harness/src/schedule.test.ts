@@ -875,3 +875,54 @@ test("a run with no Repeat instructions does not happen: no turn, its Error says
 	expect((mutations.find((m) => m.action === "run_record")?.run as Record<string, unknown>)?.error).toBe(badge?.stringValue);
 	expect(mutations.some((m) => m.action === "occurrence_complete")).toBe(true);
 });
+
+test("an open run whose agent said a login needs reconnecting retries itself once that login is reconnected", async () => {
+	const objectId = "0b6c86a7-7063-4dcd-81d8-3c5707bbeb84";
+	const agentId = "856fcc37-9ad6-43e8-a1d8-5ee236699184";
+	const credId = "c0ffee00-0000-4000-8000-000000000002";
+	const ranAt = Date.now() - 3_600_000;
+	const next = ranAt - 1000;
+	let fields: Record<string, unknown> = {
+		name: { stringValue: "Update Featured Tournaments" },
+		agent: { valuesValue: { items: [{ stringValue: agentId }] } },
+		error: { stringValue: `${STUCK_BADGE}the Dec 12 at 6:19 PM run is still open, so this hasn't run since. Last message: "Matcherino - Sharky needs Reconnect". Fix that, then Retry run (under Repeat) or Skip this run.` },
+		repeat: { mapValue: { entries: { freq: { stringValue: "day" }, next: { intValue: next }, fired_for: { intValue: next }, last_run: { mapValue: { entries: { at: { intValue: ranAt } } } } } } },
+	};
+	const agentFields: Record<string, unknown> = { name: { stringValue: "Matcherino Space" }, credentials: { valuesValue: { items: [{ linkValue: { targetId: credId } }] } } };
+	let cred = { status: "needs_auth", updatedAt: ranAt - 60_000 };
+	const posted: string[] = [];
+	globalThis.fetch = (async (input, init) => {
+		const url = new URL(input instanceof Request ? input.url : String(input));
+		const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+		const filter = Array.isArray(body.filters) ? body.filters[0] : undefined;
+		if (url.pathname === "/api/query") return respond(filter?.key === "repeat" ? { records: [{ id: objectId, typeKey: "task", fields }], total: 1 } : { records: [], total: 0 });
+		if (url.pathname === "/api/serving") return respond({ [objectId]: { machineId: "test-machine", reason: "pinned", skills: [], candidates: ["test-machine"] } });
+		if (url.pathname === `/api/objects/${objectId}`) return respond({ id: objectId, typeKey: "task", fields, blocks: [], deleted: false, createdAt: 0, updatedAt: 0 });
+		if (url.pathname === `/api/objects/${agentId}`) return respond({ id: agentId, typeKey: "agent", fields: agentFields, blocks: [], deleted: false, createdAt: 0, updatedAt: Date.now() });
+		if (url.pathname === `/api/objects/${credId}`) return respond({ id: credId, typeKey: "credential", fields: { status: { stringValue: cred.status }, service: { stringValue: "matcherino" }, name: { stringValue: "Matcherino - Sharky" } }, blocks: [], deleted: false, createdAt: 0, updatedAt: cred.updatedAt });
+		if (url.pathname === "/api/mutate") {
+			if (body.action === "set_field") fields = { ...fields, [String(body.key)]: body.value };
+			const meta = (body.block as { content?: { custom?: { meta?: { text?: string } } } } | undefined)?.content?.custom?.meta;
+			if (meta?.text) posted.push(meta.text);
+			return respond({ ok: true, id: "message" });
+		}
+		return respond({ error: `unexpected ${url.pathname}` }, 404);
+	}) as typeof fetch;
+	await writeFile(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
+	await startScheduler({
+		async served(id) {
+			return id === agentId ? { agentId } : undefined;
+		},
+		async turn() {
+			return QUIET;
+		},
+	});
+
+	// Still signed out: nothing to retry.
+	expect(await retryUnblockedRuns()).toBe(0);
+	// Reconnected after the run: it is asked for once, and the chat says why.
+	cred = { status: "active", updatedAt: Date.now() };
+	expect(await retryUnblockedRuns()).toBe(1);
+	expect(fields.run_now).toBeDefined();
+	expect(posted.some((t) => t.includes('because "Matcherino - Sharky" was reconnected'))).toBe(true);
+});
