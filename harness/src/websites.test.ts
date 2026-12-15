@@ -55,12 +55,13 @@ test("a site's chat is offered first in the space of the person's login for it, 
 });
 
 test("the spaces come in Roostr's order with the login's space first, each naming the site's Website object there", () => {
-	const spaces = [{ id: "a", name: "Farwell Castle" }, { id: "b", name: "Matcherino" }, { id: "c", name: "Vindicci" }];
+	const spaces = [{ id: "a", name: "Farwell Castle", icon: "🏠" }, { id: "b", name: "Matcherino", icon: "data:image/webp;base64,AA" }, { id: "c", name: "Vindicci" }];
 	const websites = [row("w-c", "website", { channel: "c", url: "https://matcherino.com" }), row("w-a-x", "website", { channel: "a", url: "https://x.com" })];
+	// Each carries its space's icon, for the panel's list ("" for none).
 	expect(spacesFor("matcherino.com", spaces, websites, "b")).toEqual([
-		{ id: "b", name: "Matcherino", website: "" },
-		{ id: "a", name: "Farwell Castle", website: "" },
-		{ id: "c", name: "Vindicci", website: "w-c" },
+		{ id: "b", name: "Matcherino", icon: "data:image/webp;base64,AA", website: "" },
+		{ id: "a", name: "Farwell Castle", icon: "🏠", website: "" },
+		{ id: "c", name: "Vindicci", icon: "", website: "w-c" },
 	]);
 	expect(spacesFor("x.com", spaces, websites, "").map((s) => [s.id, s.website])).toEqual([["a", "w-a-x"], ["b", ""], ["c", ""]]);
 });
@@ -69,7 +70,7 @@ test("the spaces come in Roostr's order with the login's space first, each namin
 function fakeStore(rows: QueryRow[]) {
 	const created: Array<{ name: string; typeKey: string; fields: Record<string, api.ValueJSON>; id: string }> = [];
 	spies.push(
-		spyOn(api, "ownedSpaces").mockImplementation(async () => [{ id: "space-a", name: "Farwell Castle" }, { id: "space-b", name: "Matcherino" }]),
+		spyOn(api, "ownedSpaces").mockImplementation(async () => [{ id: "space-a", name: "Farwell Castle", icon: "🏠" }, { id: "space-b", name: "Matcherino", icon: "" }]),
 		spyOn(api, "queryAll").mockImplementation(async (body: Record<string, unknown>) => {
 			const channel = (body.filters as Array<{ key: string; value: string }> | undefined)?.find((f) => f.key === "channel")?.value;
 			return rows.filter((r) => r.typeKey === body.type && (channel === undefined || api.str(r.fields, "channel") === channel));
@@ -94,7 +95,7 @@ test("Chat about this site: the chosen space's Website object is found when it h
 	// Asked first: every space, the login's first, the one that has the site's object says so.
 	expect(await websiteSpaces("https://www.matcherino.com/t/1")).toEqual({
 		site: "matcherino.com",
-		spaces: [{ id: "space-b", name: "Matcherino", website: "" }, { id: "space-a", name: "Farwell Castle", website: "w-a" }],
+		spaces: [{ id: "space-b", name: "Matcherino", icon: "", website: "" }, { id: "space-a", name: "Farwell Castle", icon: "🏠", website: "w-a" }],
 		suggested: "space-b",
 	});
 	// A page that isn't a website: nothing to ask, Roostr opens as it is.

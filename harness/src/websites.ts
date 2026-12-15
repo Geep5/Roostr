@@ -46,6 +46,8 @@ export function suggestedSpace(credentials: QueryRow[], site: string): string {
 export interface WebsiteSpace {
 	id: string;
 	name: string;
+	/** The space's icon as Roostr keeps it: an emoji, or a picture (a data: or https: address); "" for none. */
+	icon: string;
 	website: string;
 }
 
@@ -64,8 +66,8 @@ export interface OpenedWebsite {
 }
 
 /** The spaces offered for `site`, in Roostr's own order with `suggested` first, each with the site's Website object in it. */
-export function spacesFor(site: string, spaces: Array<{ id: string; name: string }>, websites: QueryRow[], suggested: string): WebsiteSpace[] {
-	const offered = spaces.map(({ id, name }) => ({ id, name, website: websiteIn(websites, site, id)?.id ?? "" }));
+export function spacesFor(site: string, spaces: Array<{ id: string; name: string; icon?: string }>, websites: QueryRow[], suggested: string): WebsiteSpace[] {
+	const offered = spaces.map(({ id, name, icon }) => ({ id, name, icon: icon ?? "", website: websiteIn(websites, site, id)?.id ?? "" }));
 	return [...offered.filter((s) => s.id === suggested), ...offered.filter((s) => s.id !== suggested)];
 }
 

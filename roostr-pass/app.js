@@ -57,3 +57,14 @@ export function orderSpaces(spaces, { forSite = "", suggested = "", lastPicked =
   const first = [forSite, suggested, lastPicked].filter((id, i, ids) => id && ids.indexOf(id) === i && spaces.some((s) => s.id === id));
   return [...first.map((id) => spaces.find((s) => s.id === id)), ...spaces.filter((s) => !first.includes(s.id))];
 }
+
+/**
+ * How a space's icon shows in the panel: its picture (`image`, a data: or http(s) address), else
+ * its emoji (`text`), else the first letter of its name - as the app's rail shows it.
+ */
+export function spaceIconOf(space) {
+  const icon = String(space?.icon ?? "").trim();
+  if (/^(data:image\/|https?:\/\/)/i.test(icon)) return { image: icon };
+  if (icon) return { text: icon };
+  return { text: (String(space?.name ?? "").trim()[0] ?? "?").toUpperCase(), letter: true };
+}

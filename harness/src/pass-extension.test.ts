@@ -810,3 +810,9 @@ test("over the relay, Roostr Ext gets only the logins' watch list and cookie del
 	await expect(remotePanel("pass", { type: "cookies", id: "cred-amazon", cookies: "at-main=1" })).rejects.toThrow("id and cookies are required.");
 	await expect(remotePanel("store_token", {})).rejects.toThrow('unknown request "store_token"');
 });
+
+test("a space in the panel's list shows its picture, else its emoji, else its first letter", () => {
+	expect(app.spaceIconOf({ name: "Matcherino", icon: "data:image/webp;base64,UklGR" })).toEqual({ image: "data:image/webp;base64,UklGR" });
+	expect(app.spaceIconOf({ name: "Farwell Castle", icon: "🏠" })).toEqual({ text: "🏠" });
+	expect(app.spaceIconOf({ name: "yardy", icon: "" })).toEqual({ text: "Y", letter: true });
+});

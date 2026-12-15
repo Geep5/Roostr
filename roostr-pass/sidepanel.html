@@ -99,6 +99,27 @@
       .spaces button {
         text-align: left;
         padding: 9px 12px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .space-icon {
+        flex: none;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        object-fit: cover;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        line-height: 1;
+      }
+      .space-icon.letter {
+        background: var(--panel);
+        color: var(--fg);
+        font-size: 12px;
+        font-weight: 600;
       }
       .spaces button .hint {
         font-weight: 400;

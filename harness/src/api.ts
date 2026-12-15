@@ -287,11 +287,11 @@ export async function createDefault(name: string, typeKey: string, fields: Recor
 	}
 }
 
-/** The spaces this identity owns (`owner` ""): a space someone shared with you is theirs to set up. */
-export async function ownedSpaces(): Promise<Array<{ id: string; name: string }>> {
+/** The spaces this identity owns (`owner` ""): a space someone shared with you is theirs to set up. `icon`: an emoji or a picture's address, "" for none. */
+export async function ownedSpaces(): Promise<Array<{ id: string; name: string; icon: string }>> {
 	const res = await apiFetch(`${API}/api/channels`);
 	if (!res.ok) throw new Error(`spaces: HTTP ${res.status}`);
-	return ((await res.json()) as Array<{ id: string; name: string; owner: string }>).filter((s) => !s.owner);
+	return ((await res.json()) as Array<{ id: string; name: string; owner: string; icon?: string }>).filter((s) => !s.owner).map((s) => ({ ...s, icon: s.icon ?? "" }));
 }
 
 /**

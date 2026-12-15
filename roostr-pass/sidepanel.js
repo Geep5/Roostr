@@ -29,7 +29,7 @@
 // go over the same link. The popup's logins follow the same choice (pass.js
 // passMode).
 
-import { appRoute, askedAgain, chatRoute, objectRoute, orderSpaces, pairingUrl, sessionUsable } from "./app.js";
+import { appRoute, askedAgain, chatRoute, objectRoute, orderSpaces, pairingUrl, sessionUsable, spaceIconOf } from "./app.js";
 import { RelayPipe } from "./relay.js";
 import { Bridge, DEFAULT_RELAYS, HOST_TIMEOUT_MS, LOCAL_APP, addHost, appMessage, appOrigin, identity, newClientId, offersLocal, panelMode, parseKey, parseRelays, pipeFilter, remoteAppAddress, requestTags, seal, unseal } from "./remote.js";
 
@@ -70,6 +70,13 @@ function el(tag, attrs = {}, ...children) {
   Object.assign(node, attrs);
   node.append(...children);
   return node;
+}
+
+/** A space's icon beside its name: its picture, emoji or first letter. */
+function spaceIcon(space) {
+  const icon = spaceIconOf(space);
+  if (icon.image) return el("img", { className: "space-icon", src: icon.image, alt: "" });
+  return el("span", { className: icon.letter ? "space-icon letter" : "space-icon", textContent: icon.text });
 }
 
 /** The panel's own words instead of Roostr: the app's frame and the chat bar hidden. */
@@ -165,7 +172,13 @@ async function pickSpace(url, site, spaces, suggested) {
       "div",
       { className: "spaces" },
       ...orderSpaces(spaces, { forSite: siteSpaces[site], suggested, lastPicked: websiteSpace }).map((s, i) =>
-        el("button", { className: i === 0 ? "" : "secondary", title: s.website ? `${site}'s Website object in ${s.name}` : `Makes ${site}'s Website object in ${s.name}`, onclick: () => void choose(s) }, s.name, s.website ? "" : el("span", { className: "hint", textContent: " · new" })),
+        el(
+          "button",
+          { className: i === 0 ? "" : "secondary", title: s.website ? `${site}'s Website object in ${s.name}` : `Makes ${site}'s Website object in ${s.name}`, onclick: () => void choose(s) },
+          spaceIcon(s),
+          s.name,
+          s.website ? "" : el("span", { className: "hint", textContent: " · new" }),
+        ),
       ),
     ),
     status,
