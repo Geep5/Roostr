@@ -53,3 +53,22 @@ test("checkboxes keep their tick; rules and blank lines add nothing", () => {
 		[STYLE.checkbox, "todo", false],
 	]);
 });
+
+test("a markdown table becomes one table block: header row first, cells with their formatting, short rows padded", () => {
+	const tree = mdToTree(["Before", "| Account | Debit | Credit |", "|---|---:|---:|", "| **Retained Earnings** | 703,950.00 | |", "| 1005 PayPal Bank | | 1,361,906.65", "After"].join("\n"));
+	expect(tree.map((b) => (b.table ? "table" : b.text))).toEqual(["Before", "table", "After"]);
+	const table = tree[1].table!;
+	expect(table.columns).toBe(3);
+	expect(table.rows.map((r) => r.map((c) => c.text))).toEqual([
+		["Account", "Debit", "Credit"],
+		["Retained Earnings", "703,950.00", ""],
+		["1005 PayPal Bank", "", "1,361,906.65"],
+	]);
+	expect(table.rows[1][0].marks).toEqual([{ from: 0, to: 17, type: MARK.bold }]);
+});
+
+test("pipe lines without a separator row stay text, and an escaped pipe stays in its cell", () => {
+	expect(mdToTree("| just | a line |").map((b) => [b.table, b.text])).toEqual([[undefined, "| just | a line |"]]);
+	const table = mdToTree(["| a | b |", "| -- | -- |", "| x \\| y | z |"].join("\n"))[0].table!;
+	expect(table.rows[1].map((c) => c.text)).toEqual(["x | y", "z"]);
+});

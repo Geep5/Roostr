@@ -30,6 +30,39 @@ export interface MdBlock {
 	checked?: boolean;
 	marks: Mark[];
 	children: MdBlock[];
+	/** A markdown table: becomes a real table block (its first row the header). */
+	table?: MdTable;
+}
+
+export interface MdTable {
+	columns: number;
+	/** The header row first, then the body rows; every row `columns` cells. */
+	rows: Array<Array<{ text: string; marks: Mark[] }>>;
+}
+
+/** A table's separator row (`|---|:--:|---:|`). */
+const TABLE_RULE = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/;
+
+/** A table line's cells: split on `|` (an escaped `\|` stays in the cell), outer pipes dropped. */
+export function tableCells(line: string): string[] {
+	let body = line.trim();
+	if (body.startsWith("|")) body = body.slice(1);
+	if (body.endsWith("|") && !body.endsWith("\\|")) body = body.slice(0, -1);
+	return body.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
+
+/** The markdown table starting at `lines[at]` (a header row, its rule, then rows starting with `|`), with how many lines it took; null when there is none. */
+function tableAt(lines: string[], at: number): { table: MdTable; used: number } | null {
+	const head = lines[at]?.trim() ?? "";
+	const rule = lines[at + 1]?.trim() ?? "";
+	if (!head.startsWith("|") || !TABLE_RULE.test(rule) || !rule.includes("-")) return null;
+	const header = tableCells(head);
+	const width = Math.max(header.length, tableCells(rule).length);
+	const rows = [header];
+	let used = 2;
+	while (at + used < lines.length && lines[at + used].trim().startsWith("|")) rows.push(tableCells(lines[at + used++]));
+	const fit = (row: string[]) => Array.from({ length: width }, (_, i) => inlineMarks(row[i] ?? ""));
+	return { table: { columns: width, rows: rows.map(fit) }, used };
 }
 
 /**
@@ -96,9 +129,18 @@ const indentOf = (line: string): number => {
 export function mdToTree(markdown: string): MdBlock[] {
 	const roots: MdBlock[] = [];
 	const stack: Array<{ indent: number; block: MdBlock }> = [];
-	for (const raw of markdown.split("\n")) {
-		const line = raw.replace(/\s+$/, "");
+	const lines = markdown.split("\n");
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i].replace(/\s+$/, "");
 		if (!line.trim() || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) continue;
+		const found = tableAt(lines, i);
+		if (found) {
+			// A table stands on its own at the page root, like a heading.
+			stack.length = 0;
+			roots.push({ text: "", style: STYLE.paragraph, marks: [], children: [], table: found.table });
+			i += found.used - 1;
+			continue;
+		}
 		const indent = indentOf(line);
 		const parsed = lineBlock(line.trim());
 		const { text, marks } = inlineMarks(parsed.raw);
@@ -145,8 +187,12 @@ export async function appendMarkdown(objectId: string, markdown: string, parentI
 	const add = async (blocks: MdBlock[], parent: string, root: boolean): Promise<void> => {
 		for (const b of blocks) {
 			const id = crypto.randomUUID();
-			const content = { text: { text: b.text, style: b.style, ...(b.marks.length ? { marks: b.marks } : {}), ...(b.style === STYLE.checkbox ? { checked: b.checked === true } : {}) } };
 			const place = parent ? { target_id: parent, position: POSITION_INNER } : root && first ? { target_id: first, position: POSITION_TOP } : {};
+			if (b.table) {
+				added += await addTable(objectId, id, b.table, place);
+				continue;
+			}
+			const content = { text: { text: b.text, style: b.style, ...(b.marks.length ? { marks: b.marks } : {}), ...(b.style === STYLE.checkbox ? { checked: b.checked === true } : {}) } };
 			await mutate("block_add", { object_id: objectId, block: { id, childrenIds: [], content }, ...place });
 			added += 1;
 			await add(b.children, id, false);
@@ -154,5 +200,37 @@ export async function appendMarkdown(objectId: string, markdown: string, parentI
 	};
 	await add(mdToTree(markdown), parentId, true);
 	if (first && added > 0) await mutate("block_add", { object_id: objectId, block: { id: crypto.randomUUID(), childrenIds: [], content: { text: { text: "", style: 0 } } }, target_id: first, position: POSITION_TOP });
+	return added;
+}
+
+/** glon layout styles a table's two lists use (core/dag.odin). */
+const LAYOUT_TABLE_ROWS = 4;
+const LAYOUT_TABLE_COLUMNS = 5;
+
+/**
+ * A real table block, as the editor makes one: the table, its columns list (one
+ * `tableColumn` per column) and its rows list (one `tableRow` per row, the first the
+ * header). A cell is a text block inside its row with the id `<row id>-<column id>`:
+ * the editor finds cells by that id. Returns how many blocks it added.
+ */
+export async function addTable(objectId: string, id: string, table: MdTable, place: Record<string, unknown>): Promise<number> {
+	let added = 0;
+	const block = async (content: Record<string, unknown>, parent: string, bid: string = crypto.randomUUID()): Promise<string> => {
+		await mutate("block_add", { object_id: objectId, block: { id: bid, childrenIds: [], content }, ...(parent ? { target_id: parent, position: POSITION_INNER } : place) });
+		added += 1;
+		return bid;
+	};
+	const root = await block({ table: {} }, "", id);
+	const colsList = await block({ layout: { style: LAYOUT_TABLE_COLUMNS } }, root);
+	const cols: string[] = [];
+	for (let c = 0; c < table.columns; c++) cols.push(await block({ tableColumn: {} }, colsList));
+	const rows = await block({ layout: { style: LAYOUT_TABLE_ROWS } }, root);
+	for (const [r, cells] of table.rows.entries()) {
+		const row = await block({ tableRow: r === 0 ? { isHeader: true } : {} }, rows);
+		for (const [c, cell] of cells.entries()) {
+			const text = { text: cell.text, style: STYLE.paragraph, ...(cell.marks.length ? { marks: cell.marks } : {}) };
+			await block({ text }, row, `${row}-${cols[c]}`);
+		}
+	}
 	return added;
 }
