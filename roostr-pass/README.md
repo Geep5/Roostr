@@ -44,18 +44,24 @@ last for that site first, then the space of your login for it, then the one you 
 last for any site, then the rest; always asked, so you can switch - then opens that
 space's 🌐 Website object for the site (one per site per space, whatever page of it;
 found, or made there: harness/src/websites.ts) in the app's chat page
-(`/app/chat/<id>`). A message that tags nobody goes to the space agent (or the Website's
-own agent, when it has one: harness/src/surfaces.ts websiteAgentFor); every agent of the
-space can be @-tagged. The bar above the chat names the site and space, with **Change
-space** and **Open in Roostr** - the whole app on that Website object, the one way to
-the whole app. A page that isn't a website (a new tab, chrome://) just opens Roostr.
+(`/app/chat/<id>`), alone: just its messages and composer - the panel asks for it with
+`roostr-embed=1` in the address, and the app leaves out its tab strip, back button and
+title. A message that tags nobody goes to the space agent (or the Website's own agent,
+when it has one: harness/src/surfaces.ts websiteAgentFor); every agent of the space can
+be @-tagged. One slim header over the chat: 🌐 the site, a chip naming the space (its
+menu switches the chat to another space in place), ↗ **Open in Roostr** - the whole app
+on that Website object, the one way to the whole app (💬 then goes back to the chat) -
+and ⋯: the computer answering, with a green dot (red, and a red dot on ⋯, while it
+isn't answering), **Change computer**, **Forget key** and the switch between this
+computer's Roostr and your host computer's. A page that isn't a website (a new tab,
+chrome://) just opens Roostr.
 
 It shows Roostr from your **host computer** - the one that serves your agents, say
 the Mac Studio - over your relay (remote mode, below), whether or not this computer
 runs Roostr too. The panel stays where you are when you switch tabs; Open Roostr
 again goes to the new page's site.
 
-**Use Roostr on this computer** (on the panel's line, offered while this computer's
+**Use Roostr on this computer** (in the panel's ⋯ menu, offered while this computer's
 web app answers at http://127.0.0.1:5190/app - `cd harness && bun run service install
 --web <website repo>`) switches the panel to this computer's own Roostr, chat and the
 whole app alike, until **Use my host computer** switches it back (kept as `useLocalRoostr`
@@ -94,8 +100,8 @@ this computer's Roostr for anything:
    computer, whose own store answers it; its live changes come back the same way.
    Open Roostr asks that computer for the site's spaces and Website object
    the same way (`panel` requests, harness/src/remote.ts), then frames
-   https://roostr.space/app/chat/<id>. The line under the app names the computer,
-   says when it stops answering (no answer in 30 s), and has **Change computer** and
+   https://roostr.space/app/chat/<id>. The header's ⋯ names the computer, turns red
+   when it stops answering (no answer in 30 s), and has **Change computer** and
    **Forget key**.
 
 **Forget key** is how you take access away from this Chrome: the key and the

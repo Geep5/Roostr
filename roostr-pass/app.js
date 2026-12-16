@@ -30,6 +30,15 @@ export function appRoute(app, route) {
 /** The site's chat: the Website object's chat alone, the app's chat page (`/app/chat/<id>`). */
 export const chatRoute = (objectId) => `chat/${encodeURIComponent(objectId)}`;
 
+/**
+ * The chat page's address with `roostr-embed=1` beside the hand-over in its fragment
+ * (`#roostr-pair=…`, `#roostr-bridge=1`): the app then shows its messages and composer alone,
+ * under the panel's own header - no tab strip, back button or title.
+ */
+export function embedded(address) {
+  return `${address}${address.includes("#") ? "&" : "#"}roostr-embed=1`;
+}
+
 /** "Open in Roostr": the whole app on that object (`/app/object/<id>`). */
 export const objectRoute = (objectId) => `object/${encodeURIComponent(objectId)}`;
 

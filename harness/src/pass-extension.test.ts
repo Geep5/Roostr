@@ -259,6 +259,17 @@ test("the site's chat is the Website object's chat page; Open in Roostr the whol
 	expect(app.appRoute(remote.REMOTE_APP, "")).toBe(remote.REMOTE_APP);
 });
 
+test("the chat page is framed alone under the panel's header: roostr-embed=1 beside the hand-over, the whole app without it", () => {
+	const session = { token: "ab".repeat(32), expiresAt: 2_000_000_000_000, role: "ui" };
+	const local = app.embedded(app.pairingUrl(app.appRoute("http://127.0.0.1:5190/app", app.chatRoute("w")), session));
+	expect(local.startsWith("http://127.0.0.1:5190/app/chat/w#roostr-pair=")).toBe(true);
+	expect(local.endsWith("&roostr-embed=1")).toBe(true);
+	// The session is URI-encoded: its JSON ends before the `&` (the app splits there).
+	expect(JSON.parse(decodeURIComponent(local.split("#roostr-pair=")[1].split("&")[0]))).toEqual(session);
+	expect(app.embedded(app.appRoute(remote.remoteAppAddress(""), app.chatRoute("w")))).toBe("https://roostr.space/app/chat/w#roostr-bridge=1&roostr-embed=1");
+	expect(app.embedded("http://127.0.0.1:5190/app/chat/w")).toBe("http://127.0.0.1:5190/app/chat/w#roostr-embed=1");
+});
+
 test("Open Roostr - popup, menu, ⌥⇧R - starts its own window's panel over on the site, once per ask; the space last picked for the site comes first", () => {
 	const ask = app.panelAsk(7, 1_000);
 	expect(ask).toEqual({ windowId: 7, at: 1_000 });

@@ -4,19 +4,28 @@
     <meta charset="utf-8" />
     <title>Roostr</title>
     <style>
+      /* The app's palette (gpui roostr-ui theme): dark and light. */
       :root {
         color-scheme: light dark;
-        --bg: #fffaf0;
-        --fg: #2a2413;
-        --muted: #7a6c4a;
-        --panel: #f6ecd2;
+        --bg: #ffffff;
+        --panel: #f5f5f7;
+        --hover: #e8e8ed;
+        --border: #d2d2d7;
+        --fg: #1d1d1f;
+        --muted: #6e6e73;
+        --green: #34c759;
+        --red: #ff3b30;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #1d1b16;
-          --fg: #f1ead7;
-          --muted: #a89c7c;
-          --panel: #2a2720;
+          --bg: #1e1e20;
+          --panel: #2b2b2e;
+          --hover: #3a3a3e;
+          --border: #45454a;
+          --fg: #f5f5f7;
+          --muted: #98989d;
+          --green: #30d158;
+          --red: #ff453a;
         }
       }
       html,
@@ -43,7 +52,7 @@
         display: none;
       }
       #message {
-        padding: 28px 20px;
+        padding: 20px 16px;
         color: var(--muted);
       }
       #message:empty {
@@ -53,6 +62,7 @@
         display: block;
         color: var(--fg);
         font-size: 14px;
+        font-weight: 600;
         margin-bottom: 6px;
       }
       code {
@@ -68,95 +78,239 @@
       }
       button {
         font: inherit;
-        font-weight: 600;
+        font-weight: 500;
         padding: 5px 12px;
         border-radius: 8px;
-        border: none;
-        background: var(--fg);
-        color: var(--bg);
-        cursor: pointer;
-      }
-      button.secondary {
+        border: 1px solid var(--border);
         background: var(--panel);
         color: var(--fg);
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--hover);
+      }
+      button.primary {
+        border-color: var(--fg);
+        background: var(--fg);
+        color: var(--bg);
       }
       button.plain {
+        border: none;
         background: none;
         color: var(--muted);
-        padding: 5px 0;
+        padding: 4px 0;
         font-weight: 400;
-        text-decoration: underline;
       }
-      #message button.plain + button.plain {
-        margin-left: 14px;
+      button.plain:hover {
+        color: var(--fg);
       }
+      .links {
+        display: flex;
+        gap: 14px;
+        margin-top: 8px;
+      }
+      /* The space picker and the computer picker: one quiet row each. */
       .spaces {
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        margin: 14px 0 6px;
+        gap: 4px;
+        margin: 12px 0 6px;
       }
       .spaces button {
         text-align: left;
-        padding: 9px 12px;
+        padding: 7px 10px;
         display: flex;
         align-items: center;
         gap: 9px;
+        border-color: transparent;
+      }
+      .spaces button:first-child,
+      .spaces button:focus-visible {
+        border-color: var(--border);
+        outline: none;
+      }
+      .name {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 400;
       }
       .space-icon {
         flex: none;
-        width: 22px;
-        height: 22px;
-        border-radius: 6px;
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
         object-fit: cover;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 16px;
+        font-size: 15px;
         line-height: 1;
       }
       .space-icon.letter {
-        background: var(--panel);
+        background: var(--hover);
         color: var(--fg);
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 600;
       }
-      .spaces button .hint {
-        font-weight: 400;
-        opacity: 0.7;
-      }
-      /* The site's chat: the site and space over its chat, Change space, Open in Roostr. */
-      #chatbar {
+      /* The one header: 🌐 site, the space chip, ↗ Open in Roostr (💬 back to the chat), ⋯. */
+      #header {
+        flex: none;
+        height: 40px;
+        box-sizing: border-box;
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 5px 10px;
-        font-size: 12px;
-        background: var(--panel);
+        gap: 6px;
+        padding: 0 6px 0 12px;
+        border-bottom: 1px solid var(--panel);
+        background: var(--bg);
+        font-size: 12.5px;
       }
-      #chatbar[hidden] {
+      #header[hidden] {
         display: none;
       }
-      #chatbar .where {
-        flex: 1;
+      #header .site {
         min-width: 0;
+        flex: 0 1 auto;
         font-weight: 600;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      #chatbar button {
+      #header .grow {
+        flex: 1;
+      }
+      #header .chip {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 50%;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 7px 0 4px;
+        border: none;
+        border-radius: 12px;
+        background: var(--panel);
+        color: var(--fg);
         font-size: 12px;
-        padding: 3px 9px;
+        font-weight: 400;
+      }
+      #header .chip:hover {
+        background: var(--hover);
+      }
+      #header .chip .space-icon {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        font-size: 12px;
+      }
+      #header .chip .space-icon.letter {
+        font-size: 9px;
+      }
+      #header .caret {
+        color: var(--muted);
+        font-size: 10px;
+      }
+      button.icon {
+        position: relative;
+        flex: none;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: none;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 28px;
+      }
+      button.icon:hover {
+        background: var(--hover);
+        color: var(--fg);
+      }
+      /* The host isn't answering. */
+      button.icon.warn::after {
+        content: "";
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--red);
+      }
+      /* The chip's and ⋯'s small menus, over Roostr. */
+      #menu {
+        position: fixed;
+        z-index: 10;
+        min-width: 180px;
+        max-width: calc(100vw - 16px);
+        max-height: calc(100vh - 60px);
+        overflow-y: auto;
+        box-sizing: border-box;
+        padding: 4px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+        box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+      }
+      #menu[hidden] {
+        display: none;
+      }
+      #menu .item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 8px;
+        border: none;
+        border-radius: 6px;
+        background: none;
+        color: var(--fg);
+        font-size: 12.5px;
+        font-weight: 400;
+        text-align: left;
         white-space: nowrap;
       }
-      #chatbar button.plain {
-        padding: 3px 0;
+      #menu button.item:hover {
+        background: var(--hover);
       }
-      #chatbar button.secondary {
-        background: var(--bg);
+      #menu .item.status {
+        cursor: default;
+        max-width: 260px;
       }
-      /* Remote mode: the key form, and the line naming the computer that answers. */
+      #menu .item.status .name {
+        white-space: normal;
+      }
+      #menu .tick {
+        color: var(--muted);
+      }
+      #menu hr {
+        margin: 4px 2px;
+        border: none;
+        border-top: 1px solid var(--border);
+      }
+      .dot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+      .dot.ok {
+        background: var(--green);
+      }
+      .dot.bad {
+        background: var(--red);
+      }
+      /* Remote mode's key form. */
       form {
         display: flex;
         flex-direction: column;
@@ -174,7 +328,7 @@
         font: 12px ui-monospace, Menlo, monospace;
         padding: 6px 8px;
         border-radius: 8px;
-        border: 1px solid var(--panel);
+        border: 1px solid var(--border);
         background: var(--panel);
         color: var(--fg);
         resize: vertical;
@@ -186,33 +340,13 @@
         display: block;
         margin-top: 8px;
       }
-      #bar {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 2px 10px;
-        font-size: 11.5px;
-        color: var(--muted);
-        background: var(--panel);
-      }
-      #bar[hidden] {
-        display: none;
-      }
-      #bar .status {
-        flex: 1;
-        color: #c0392b;
-      }
-      #bar button.plain {
-        font-size: 11.5px;
-        padding: 2px 0;
-      }
     </style>
   </head>
   <body>
+    <div id="header" hidden></div>
     <div id="message">Opening Roostr…</div>
-    <div id="chatbar" hidden></div>
     <iframe id="app" title="Roostr" hidden allow="clipboard-read; clipboard-write; microphone"></iframe>
-    <div id="bar" hidden></div>
+    <div id="menu" hidden></div>
     <script type="module" src="sidepanel.js"></script>
   </body>
 </html>

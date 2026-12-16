@@ -4,12 +4,19 @@
 // first, then the space of the person's login for it, then the one picked
 // last for any site, then the rest - then opens that space's 🌐 Website
 // object for the site, found or made there (harness/src/websites.ts), in the
-// app's chat page (/app/chat/<id>): a message that tags nobody goes to the
-// Website's agent, else the space agent (harness/src/surfaces.ts
-// websiteAgentFor), and every agent of the space can be @-tagged. The bar
-// above it changes the space, or opens the object in the whole app (Open in
-// Roostr) - the one way to the whole app, but for a page that isn't a
-// website (a new tab, chrome://), which simply opens Roostr.
+// app's chat page (/app/chat/<id>) alone - its messages and composer, the
+// app's tab strip, back button and title left out (`roostr-embed=1`, app.js
+// embedded): a message that tags nobody goes to the Website's agent, else the
+// space agent (harness/src/surfaces.ts websiteAgentFor), and every agent of
+// the space can be @-tagged.
+//
+// One slim header over it: 🌐 the site, a chip naming the space (its menu
+// switches the chat to another space in place), ↗ Open in Roostr (the whole
+// app on the Website object - the one way to the whole app, but for a page
+// that isn't a website (a new tab, chrome://), which simply opens Roostr; 💬
+// goes back to the chat) and ⋯: which computer answers (a red dot on ⋯ while
+// it doesn't), Change computer, Forget key, and the switch between this
+// computer's Roostr and the host computer's.
 //
 // Remote mode, the default (remote.js): the person's host computer - the one
 // serving their agents - over their relay. The panel asks for the account key
@@ -29,15 +36,15 @@
 // go over the same link. The popup's logins follow the same choice (pass.js
 // passMode).
 
-import { appRoute, askedAgain, chatRoute, objectRoute, orderSpaces, pairingUrl, sessionUsable, spaceIconOf } from "./app.js";
+import { appRoute, askedAgain, chatRoute, embedded, objectRoute, orderSpaces, pairingUrl, sessionUsable, spaceIconOf } from "./app.js";
 import { RelayPipe } from "./relay.js";
 import { Bridge, DEFAULT_RELAYS, HOST_TIMEOUT_MS, LOCAL_APP, addHost, appMessage, appOrigin, identity, newClientId, offersLocal, panelMode, parseKey, parseRelays, pipeFilter, remoteAppAddress, requestTags, seal, unseal } from "./remote.js";
 
 const APP = LOCAL_APP;
 let frame = document.getElementById("app");
 const message = document.getElementById("message");
-const chatbar = document.getElementById("chatbar");
-const bar = document.getElementById("bar");
+const header = document.getElementById("header");
+const menu = document.getElementById("menu");
 const windowId = (await chrome.windows.getCurrent()).id;
 
 let port = null;
@@ -79,10 +86,10 @@ function spaceIcon(space) {
   return el("span", { className: icon.letter ? "space-icon letter" : "space-icon", textContent: icon.text });
 }
 
-/** The panel's own words instead of Roostr: the app's frame and the chat bar hidden. */
+/** The panel's own words instead of Roostr: the app's frame hidden, the header kept. */
 function say(...children) {
+  closeMenu();
   frame.hidden = true;
-  chatbar.hidden = true;
   message.replaceChildren(...children);
 }
 
@@ -93,7 +100,8 @@ function show(title, text, command = "") {
 
 /**
  * Roostr in a new frame at `src`: a fresh document each time, so the app reads its address again
- * (`#roostr-pair=`, `#roostr-bridge=1`) and an old document's messages never reach a new bridge.
+ * (`#roostr-pair=`, `#roostr-bridge=1`, `roostr-embed=1`) and an old document's messages never
+ * reach a new bridge.
  */
 function frameAt(src) {
   const fresh = frame.cloneNode(false);
@@ -128,14 +136,143 @@ async function pageUrl() {
 }
 
 let opened = false;
-/** Roostr once it can be reached: `ask(method, params)` its panel requests, `frame(route)` the app at a route ("" as it opens). */
+/** Roostr once it can be reached: `ask(method, params)` its panel requests, `frame(address)` the app at a route's address. */
 let roostr = null;
 /** The Open Roostr this window's panel last followed (app.js panelAsk); null: none yet. */
 let asked = null;
 
+// ── The header ───────────────────────────────────────────────────────────
+
+/**
+ * What the header names: the page's site and the spaces it can be kept in, once Roostr looked it
+ * up ({ url, site, spaces, suggested }), with the space and Website object once opened (`space`,
+ * `objectId`) and whether the chat or the whole app shows (`chat`). Null: no site (looking it up,
+ * or a page that isn't a website).
+ */
+let place = null;
+/** Who answers the panel: `name` ("Mac mini", "this computer"), `local` for this computer's Roostr, `trouble` while it doesn't answer. */
+let link = null;
+/** The ⋯ button while the header shows: its red dot follows `link.trouble`. */
+let more = null;
+
+function iconButton(glyph, label, onclick) {
+  return el("button", { className: "icon", textContent: glyph, title: label, ariaLabel: label, onclick });
+}
+
+/** The header for `place` and `link`: shown while the panel has a Roostr to talk to. */
+function showHeader() {
+  closeMenu();
+  const items = [];
+  if (place?.site) {
+    items.push(el("span", { className: "site", textContent: `🌐 ${place.site}`, title: place.site }));
+    if (place.space) {
+      items.push(
+        el(
+          "button",
+          { className: "chip", title: `${place.site}'s chat is in ${place.space.name}. Change space`, onclick: (event) => toggleMenu(event, spaceMenu) },
+          spaceIcon(place.space),
+          el("span", { className: "name", textContent: place.space.name }),
+          el("span", { className: "caret", textContent: "▾" }),
+        ),
+      );
+    }
+  } else {
+    items.push(el("span", { className: "site", textContent: "Roostr" }));
+  }
+  items.push(el("span", { className: "grow" }));
+  if (place?.objectId) {
+    items.push(place.chat ? iconButton("↗", "Open in Roostr", () => openWhole()) : iconButton("💬", `Back to ${place.site}'s chat`, () => openChat()));
+  }
+  more = iconButton("⋯", "Connection", (event) => toggleMenu(event, linkMenu));
+  items.push(more);
+  header.replaceChildren(...items);
+  header.hidden = false;
+  showTrouble();
+}
+
+/** The red dot on ⋯ while the computer isn't answering. */
+function showTrouble() {
+  more?.classList.toggle("warn", !!link?.trouble);
+  if (!menu.hidden && menu.dataset.kind === "link") menu.replaceChildren(...linkMenu());
+}
+
+/** The space chip's menu: the site's spaces, the shown one ticked; picking one switches the chat there. */
+function spaceMenu() {
+  return orderSpaces(place.spaces, { forSite: place.space.id }).map((s) =>
+    el(
+      "button",
+      { className: s.id === place.space.id ? "item current" : "item", onclick: () => void switchSpace(s) },
+      spaceIcon(s),
+      el("span", { className: "name", textContent: s.name }),
+      s.id === place.space.id ? el("span", { className: "tick", textContent: "✓" }) : s.website ? "" : el("span", { className: "hint", textContent: "new" }),
+    ),
+  );
+}
+
+/** ⋯'s menu: who answers (green, or red while it doesn't), Change computer, Forget key, the other Roostr. */
+function linkMenu() {
+  const items = [
+    el(
+      "div",
+      { className: "item status" },
+      el("span", { className: link.trouble ? "dot bad" : "dot ok" }),
+      el("span", { className: "name", textContent: link.local ? "Roostr on this computer" : link.trouble || `Connected to ${link.name}` }),
+    ),
+  ];
+  items.push(el("hr"));
+  if (link.local) {
+    items.push(el("button", { className: "item", textContent: "Use my host computer", onclick: () => void useRoostrHere(false) }));
+  } else {
+    items.push(
+      el("button", { className: "item", textContent: "Change computer", onclick: () => void chrome.storage.local.remove("remoteHost").then(pickHost) }),
+      el("button", { className: "item", textContent: "Forget key", onclick: () => void forgetKey() }),
+    );
+    if (localOffered) items.push(el("button", { className: "item", textContent: "Use Roostr on this computer", title: "This computer's own Roostr instead of your host computer's", onclick: () => void useRoostrHere(true) }));
+  }
+  return items;
+}
+
+/** Opens `build`'s menu under the button pressed, or closes it when it is already open there. */
+function toggleMenu(event, build) {
+  const anchor = event.currentTarget;
+  const kind = build === linkMenu ? "link" : "space";
+  if (!menu.hidden && menu.dataset.kind === kind) return closeMenu();
+  event.stopPropagation();
+  menu.dataset.kind = kind;
+  menu.replaceChildren(...build());
+  const box = anchor.getBoundingClientRect();
+  menu.style.top = `${box.bottom + 4}px`;
+  if (kind === "link") {
+    menu.style.left = "";
+    menu.style.right = `${document.documentElement.clientWidth - box.right}px`;
+  } else {
+    menu.style.right = "";
+    menu.style.left = `${box.left}px`;
+  }
+  menu.hidden = false;
+}
+
+function closeMenu() {
+  menu.hidden = true;
+  menu.replaceChildren();
+}
+
+// A click elsewhere - in the panel, or in Roostr's frame (the panel loses focus) - or Escape closes a menu.
+document.addEventListener("click", (event) => {
+  if (!menu.hidden && !menu.contains(event.target)) closeMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeMenu();
+});
+window.addEventListener("blur", closeMenu);
+
+// ── The site's chat ──────────────────────────────────────────────────────
+
 /** The page's site in Roostr: which space, then its Website object's chat; a page that isn't a website opens Roostr. */
 async function go() {
   const url = await pageUrl();
+  place = null;
+  showHeader();
   say("Finding this site in Roostr…");
   let found;
   try {
@@ -143,41 +280,40 @@ async function go() {
   } catch (err) {
     return trouble("Roostr couldn't look this site up", err);
   }
-  if (!found?.site) return roostr.frame("");
-  const spaces = found.spaces ?? [];
-  if (spaces.length === 0) {
-    return say(el("strong", { textContent: `🌐 ${found.site}` }), "None of your spaces is yours to keep this site's chat in.", el("div", { className: "spaces" }, el("button", { textContent: "Open Roostr", onclick: () => roostr.frame("") })));
+  if (!found?.site) return roostr.frame(roostr.address(""));
+  place = { url, site: found.site, spaces: found.spaces ?? [], suggested: found.suggested };
+  showHeader();
+  if (place.spaces.length === 0) {
+    return say(el("strong", { textContent: "No space for this site" }), "None of your spaces is yours to keep this site's chat in.", el("div", { className: "spaces" }, el("button", { textContent: "Open Roostr", onclick: () => roostr.frame(roostr.address("")) })));
   }
-  await pickSpace(url, found.site, spaces, found.suggested);
+  await pickSpace();
 }
 
 /** Which space the site's chat is in - always asked, the last one picked for the site first: its Website object there is opened, or made there. */
-async function pickSpace(url, site, spaces, suggested) {
+async function pickSpace() {
+  const { site, spaces, suggested } = place;
   const { websiteSpace = "", siteSpaces = {} } = await chrome.storage.local.get(["websiteSpace", "siteSpaces"]);
   const status = el("p");
   const choose = async (space) => {
-    status.textContent = space.website ? `Opening ${site}'s chat in ${space.name}…` : `Making ${site} in ${space.name}…`;
+    status.textContent = space.website ? `Opening the chat in ${space.name}…` : `Making ${site} in ${space.name}…`;
     try {
-      const website = await roostr.ask("website_open", { url, space: space.id });
-      await chrome.storage.local.set({ websiteSpace: space.id, siteSpaces: { ...siteSpaces, [site]: space.id } });
-      showChat(site, space, website.id);
+      await openIn(space);
     } catch (err) {
       status.textContent = String(err?.message ?? err);
     }
   };
   say(
-    el("strong", { textContent: `🌐 ${site}` }),
-    "Which space should this chat be in?",
+    el("strong", { textContent: "Which space should this chat be in?" }),
     el(
       "div",
       { className: "spaces" },
-      ...orderSpaces(spaces, { forSite: siteSpaces[site], suggested, lastPicked: websiteSpace }).map((s, i) =>
+      ...orderSpaces(spaces, { forSite: siteSpaces[site], suggested, lastPicked: websiteSpace }).map((s) =>
         el(
           "button",
-          { className: i === 0 ? "" : "secondary", title: s.website ? `${site}'s Website object in ${s.name}` : `Makes ${site}'s Website object in ${s.name}`, onclick: () => void choose(s) },
+          { title: s.website ? `${site}'s Website object in ${s.name}` : `Makes ${site}'s Website object in ${s.name}`, onclick: () => void choose(s) },
           spaceIcon(s),
-          s.name,
-          s.website ? "" : el("span", { className: "hint", textContent: " · new" }),
+          el("span", { className: "name", textContent: s.name }),
+          s.website ? "" : el("span", { className: "hint", textContent: "new" }),
         ),
       ),
     ),
@@ -187,15 +323,38 @@ async function pickSpace(url, site, spaces, suggested) {
   message.querySelector(".spaces button")?.focus();
 }
 
-/** The Website object's chat, under a bar naming the site and space, with Change space and Open in Roostr. */
-function showChat(site, space, objectId) {
-  roostr.frame(chatRoute(objectId));
-  chatbar.replaceChildren(
-    el("span", { className: "where", textContent: `🌐 ${site} · ${space.name}`, title: `${site}'s chat in ${space.name}` }),
-    el("button", { textContent: "Change space", className: "plain", onclick: () => void go() }),
-    el("button", { textContent: "Open in Roostr", className: "secondary", title: "This Website object in the whole Roostr app", onclick: () => roostr.frame(objectRoute(objectId)) }),
-  );
-  chatbar.hidden = false;
+/** The site's Website object in `space` - found, or made there - in its chat; kept as the site's space. */
+async function openIn(space) {
+  const website = await roostr.ask("website_open", { url: place.url, space: space.id });
+  const { siteSpaces = {} } = await chrome.storage.local.get("siteSpaces");
+  await chrome.storage.local.set({ websiteSpace: space.id, siteSpaces: { ...siteSpaces, [place.site]: space.id } });
+  place = { ...place, space, objectId: website.id };
+  openChat();
+}
+
+/** The space chip's menu picked another space: the chat there, in place. */
+async function switchSpace(space) {
+  closeMenu();
+  if (space.id === place.space?.id) return;
+  try {
+    await openIn(space);
+  } catch (err) {
+    trouble(`Roostr couldn't open the chat in ${space.name}`, err);
+  }
+}
+
+/** The Website object's chat alone, under the header. */
+function openChat() {
+  place = { ...place, chat: true };
+  roostr.frame(embedded(roostr.address(chatRoute(place.objectId))));
+  showHeader();
+}
+
+/** "Open in Roostr": the whole app on the Website object; 💬 comes back. */
+function openWhole() {
+  place = { ...place, chat: false };
+  roostr.frame(roostr.address(objectRoute(place.objectId)));
+  showHeader();
 }
 
 /** Something went wrong on the way to the chat: what, with Try again. */
@@ -233,10 +392,11 @@ async function open() {
   }
 }
 
-/** Roostr on this computer, as the person chose: signed in through Roostr Ext's link, under a line with the way back. */
+/** Roostr on this computer, as the person chose: signed in through Roostr Ext's link; ⋯ has the way back. */
 async function local() {
-  bar.replaceChildren(el("span", { textContent: "💻 Roostr on this computer" }), el("span", { className: "status" }), el("button", { textContent: "Use my host computer", className: "plain", onclick: () => void useRoostrHere(false) }));
-  bar.hidden = false;
+  link = { name: "this computer", local: true, trouble: "" };
+  place = null;
+  showHeader();
   let pairing;
   try {
     pairing = await session();
@@ -246,10 +406,8 @@ async function local() {
   opened = true;
   roostr = {
     ask: request,
-    frame: (route) => {
-      chatbar.hidden = true;
-      frameAt(pairingUrl(appRoute(APP, route), pairing));
-    },
+    address: (route) => pairingUrl(appRoute(APP, route), pairing),
+    frame: (address) => frameAt(address),
   };
   await go();
 }
@@ -312,10 +470,12 @@ function closeApp() {
   bridge = null;
   roostr = null;
   onHere = null;
+  link = null;
+  place = null;
+  closeMenu();
   frame.hidden = true;
   frame.src = "about:blank";
-  chatbar.hidden = true;
-  bar.hidden = true;
+  header.hidden = true;
 }
 
 /** The revoke: this Chrome forgets the key and reaches no computer until it is pasted again. */
@@ -357,7 +517,7 @@ function setup(relays) {
       el("label", {}, "Private key", key),
       el("small", { textContent: "On your Roostr computer: ./glon-odin key-export, or the app's Settings → Reveal private key." }),
       el("label", {}, "Relays", relayList),
-      el("button", { type: "submit", textContent: "Connect" }),
+      el("button", { type: "submit", className: "primary", textContent: "Connect" }),
     ),
     status,
     ...(localOffered
@@ -382,7 +542,7 @@ function pickHost() {
     status.replaceChildren(
       `No computer answered in ${HOST_TIMEOUT_MS / 1000} s. Roostr must be running on it, up to date, on the same relays.`,
       el("br"),
-      el("button", { textContent: "Ask again", className: "secondary", onclick: pickHost }),
+      el("button", { textContent: "Ask again", onclick: pickHost }),
     );
   }, HOST_TIMEOUT_MS);
   onHere = (msg) => {
@@ -390,33 +550,28 @@ function pickHost() {
     hosts = addHost(hosts, msg);
     if (hosts.length === before) return;
     status.textContent = "Which computer should this panel use?";
-    list.replaceChildren(...hosts.map((h, i) => el("button", { textContent: `🖥 ${h.host}`, className: i === 0 ? "" : "secondary", onclick: () => void choose(h) })));
+    list.replaceChildren(...hosts.map((h) => el("button", { onclick: () => void choose(h) }, el("span", { className: "space-icon", textContent: "🖥" }), el("span", { className: "name", textContent: h.host }))));
   };
-  message.replaceChildren(el("strong", { textContent: "Your computers" }), status, list, el("button", { textContent: "Forget key", className: "plain", onclick: () => void forgetKey() }), localSwitch());
+  message.replaceChildren(el("strong", { textContent: "Your computers" }), status, list, el("div", { className: "links" }, el("button", { textContent: "Forget key", className: "plain", onclick: () => void forgetKey() }), localSwitch()));
   send({ type: "who" });
 }
 
-/** A new link to `host` (the old one's waits end), under the line naming it. */
+/** A new link to `host` (the old one's waits end); ⋯ names it and goes red while it doesn't answer. */
 function linkTo(host) {
   bridge?.close();
   const origin = appOrigin(remoteAddress);
-  const line = el("span", { className: "status" });
+  link = { name: host.host, local: false, trouble: "" };
+  showTrouble();
   bridge = new Bridge({
     host,
     send,
     post: (msg) => frame.contentWindow?.postMessage(msg, origin),
     status: (text) => {
-      line.textContent = text;
+      if (!link || link.trouble === text) return;
+      link.trouble = text;
+      showTrouble();
     },
   });
-  bar.replaceChildren(
-    el("span", { textContent: `🖥 ${host.host}` }),
-    line,
-    el("button", { textContent: "Change computer", className: "plain", onclick: () => void chrome.storage.local.remove("remoteHost").then(pickHost) }),
-    el("button", { textContent: "Forget key", className: "plain", onclick: () => void forgetKey() }),
-    localSwitch(),
-  );
-  bar.hidden = false;
 }
 
 /** `host` answers this panel: Roostr in bridge mode, its requests - and the panel's own - answered there. */
@@ -424,10 +579,10 @@ function hostReady(host) {
   linkTo(host);
   roostr = {
     ask: (method, params) => bridge.ask(method, params),
-    frame: (route) => {
-      chatbar.hidden = true;
+    address: (route) => appRoute(remoteAddress, route),
+    frame: (address) => {
       linkTo(host);
-      frameAt(appRoute(remoteAddress, route));
+      frameAt(address);
     },
   };
   void go();
