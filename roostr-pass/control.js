@@ -475,6 +475,7 @@ export async function ensureLink() {
       await setLink({ connected: false, error: answer?.error ?? "no answer" });
       return reconnectLater();
     }
+    if (answer.machine) await chrome.storage.local.set({ browserComputer: { machine: answer.machine, host: answer.host ?? "" } });
     const ws = new WebSocket(`ws://127.0.0.1:${answer.port}/pass/browser?ticket=${answer.ticket}`);
     socket = ws;
     let ping = null;

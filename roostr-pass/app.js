@@ -36,8 +36,7 @@ export const chatRoute = (objectId) => `chat/${encodeURIComponent(objectId)}`;
  * another computer drives this Chrome instead of its own. The fragment never goes to the site.
  */
 export function browserUrl(address, browser, page = "", tab) {
-  if (!browser?.machine) return address;
-  const handover = JSON.stringify({ machine: browser.machine, host: browser.host ?? "", url: page, ...(Number.isInteger(tab) ? { tab } : {}) });
+  const handover = JSON.stringify({ machine: browser?.machine ?? "unidentified", host: browser?.host ?? "this computer (Roostr Ext's local link is not connected)", url: page, ...(Number.isInteger(tab) ? { tab } : {}) });
   return `${address}${address.includes("#") ? "&" : "#"}roostr-browser=${encodeURIComponent(handover)}`;
 }
 

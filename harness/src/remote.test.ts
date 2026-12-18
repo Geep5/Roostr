@@ -225,9 +225,12 @@ test("the store's events reach subscribed clients through one store stream, and 
 	await until(() => answers().some((m) => m.data === '{"type":"hello"}'));
 	expect(store.streams).toBe(1);
 
+	store.push('{"origin":"local","signal":{"type":"hello"}}');
+	store.push('{"type":"signal","origin":"relay","signal":{"type":"candidate"}}');
 	store.push('{"objectId":"note-1"}');
 	await until(() => answers().some((m) => m.data === '{"objectId":"note-1"}') && answers("client-phone").some((m) => m.data === '{"objectId":"note-1"}'));
 	expect(answers().find((m) => m.data === '{"objectId":"note-1"}')).toEqual({ type: "event", data: '{"objectId":"note-1"}' });
+	expect(answers().some((m) => String(m.data ?? "").includes('"signal"'))).toBe(false);
 
 	const big = `{"objectId":"${noise(REMOTE_PART_CHARS + 10)}"}`;
 	store.push(big);

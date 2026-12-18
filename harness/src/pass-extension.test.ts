@@ -838,5 +838,6 @@ test("the framed chat carries which Chrome it is from beside the pairing or brid
 	expect(local).toBe(`http://127.0.0.1:5190/app/chat/w#roostr-pair=session&roostr-browser=${encodeURIComponent(JSON.stringify({ ...browser, url: page, tab: 42 }))}`);
 	const remoteUrl = app.browserUrl("https://roostr.space/app/chat/w#roostr-bridge=1", browser, page, 42);
 	expect(JSON.parse(decodeURIComponent(remoteUrl.split("roostr-browser=")[1]))).toEqual({ ...browser, url: page, tab: 42 });
-	expect(app.browserUrl("https://roostr.space/app", null, page)).toBe("https://roostr.space/app");
+	const unidentified = app.browserUrl("https://roostr.space/app", null, page);
+	expect(JSON.parse(decodeURIComponent(unidentified.split("roostr-browser=")[1]))).toMatchObject({ machine: "unidentified", url: page });
 });

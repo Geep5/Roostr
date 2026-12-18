@@ -284,6 +284,14 @@ export class RemoteAnswerer {
 	/** One store event-stream payload to every client still subscribed. */
 	private async forward(data: string): Promise<void> {
 		this.prune();
+		// Direct-line WebRTC is disabled on bridge/remote backends. Its signals are frequent and
+		// would starve object commits at the relay's 20-events/s cap, so never forward them.
+		try {
+			const frame = JSON.parse(data) as { type?: unknown; signal?: unknown };
+			if (frame.type === "signal" || frame.signal !== undefined) return;
+		} catch {
+			// A malformed frame is the app's to ignore, not a reason to hold up later commits.
+		}
 		const eid = crypto.randomUUID();
 		for (const client of this.clients.keys()) await this.replyParts(client, { type: "event", eid }, data, "data");
 	}

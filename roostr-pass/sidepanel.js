@@ -131,6 +131,14 @@ async function session() {
   return fresh;
 }
 
+/** This Chrome's computer, from the live link or the identity its native ticket cached earlier. */
+async function computerIdentity() {
+  const { browserComputer = null } = await chrome.storage.local.get("browserComputer");
+  const live = await request("computer").catch(() => null);
+  if (live?.machine) await chrome.storage.local.set({ browserComputer: live });
+  return live ?? browserComputer;
+}
+
 /** The page the panel is on: its window's active tab, with the id the browser tool can adopt. */
 async function pageTab() {
   const tab = await chrome.tabs.getCurrent().catch(() => undefined);
@@ -405,7 +413,7 @@ async function local() {
   let pairing;
   try {
     // The session opens the app; the identity tells its agents which Chrome this chat is from.
-    [pairing, browser] = await Promise.all([session(), request("computer").catch(() => null)]);
+    [pairing, browser] = await Promise.all([session(), computerIdentity()]);
   } catch (err) {
     return show("Roostr isn't connected on this computer", `${err.message ?? err} It connects by itself once Roostr runs here.`);
   }
@@ -442,7 +450,7 @@ async function remote() {
   const stored = await chrome.storage.local.get(["remoteKey", "remoteRelays", "remoteHost", "remoteClientId"]);
   if (!stored.remoteKey) return setup(stored.remoteRelays);
   // Remote Roostr answers the chat, but browser work still belongs in this computer's Chrome.
-  browser = await request("computer").catch(() => null);
+  browser = await computerIdentity();
   let id;
   try {
     id = identity(stored.remoteKey);

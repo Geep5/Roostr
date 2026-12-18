@@ -168,7 +168,11 @@ export function startAuthServer(served: Set<string>): void {
 					const body = (await req.json().catch(() => null)) as { origin?: unknown } | null;
 					const ticket = typeof body?.origin === "string" ? mintTicket(body.origin) : null;
 					if (!ticket) return json({ error: "origin must be the extension's (chrome-extension://<id>/)." }, 400);
-					return json({ ticket, port: AUTH_PORT });
+					// The side panel keeps this even if the WebSocket link fails: its chats must still
+					// name this computer's Chrome rather than defaulting to the agent's own.
+					const { machineId } = await import("./roster");
+					const { thisComputerName } = await import("./workspace");
+					return json({ ticket, port: AUTH_PORT, machine: await machineId(), host: await thisComputerName() });
 				}
 				// Whether a Chrome with Roostr Ext is connected here.
 				if (url.pathname === "/pass/browser" && req.method === "GET") return json(browserStatus());
