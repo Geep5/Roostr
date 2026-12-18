@@ -46,6 +46,8 @@ const message = document.getElementById("message");
 const header = document.getElementById("header");
 const menu = document.getElementById("menu");
 const windowId = (await chrome.windows.getCurrent()).id;
+/** The tab this panel is open in (the panel is per tab): its site is what the chat is about. */
+const tabId = (await chrome.tabs.getCurrent().catch(() => undefined))?.id;
 
 let port = null;
 let nextId = 0;
@@ -131,8 +133,10 @@ async function session() {
 
 /** The page the panel is on: its window's active tab. */
 async function pageUrl() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tab?.url ?? "";
+  const tab = await chrome.tabs.getCurrent().catch(() => undefined);
+  if (tab?.url) return tab.url;
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return active?.url ?? "";
 }
 
 let opened = false;
@@ -594,7 +598,7 @@ chrome.storage.onChanged.addListener((change, area) => {
   if (area !== "session") return;
   if (change.link?.newValue?.connected) void open();
   const next = change.panelAsk?.newValue;
-  if (askedAgain(next, windowId, asked)) {
+  if (askedAgain(next, windowId, tabId ?? 0, asked)) {
     asked = next;
     if (roostr) void go();
   }
@@ -602,5 +606,5 @@ chrome.storage.onChanged.addListener((change, area) => {
 
 // The Open Roostr that opened the panel is followed by its first go().
 const { panelAsk } = await chrome.storage.session.get("panelAsk");
-if (askedAgain(panelAsk, windowId, asked)) asked = panelAsk;
+if (askedAgain(panelAsk, windowId, tabId ?? 0, asked)) asked = panelAsk;
 void open();

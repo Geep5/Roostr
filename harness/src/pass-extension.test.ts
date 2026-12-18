@@ -270,16 +270,17 @@ test("the chat page is framed alone under the panel's header: roostr-embed=1 bes
 	expect(app.embedded("http://127.0.0.1:5190/app/chat/w")).toBe("http://127.0.0.1:5190/app/chat/w#roostr-embed=1");
 });
 
-test("Open Roostr - popup, menu, ⌥⇧R - starts its own window's panel over on the site, once per ask; the space last picked for the site comes first", () => {
-	const ask = app.panelAsk(7, 1_000);
-	expect(ask).toEqual({ windowId: 7, at: 1_000 });
+test("Open Roostr - popup, menu, ⌥⇧R - starts its own tab's panel over on the site, once per ask; the space last picked for the site comes first", () => {
+	const ask = app.panelAsk(7, 41, 1_000);
+	expect(ask).toEqual({ windowId: 7, tabId: 41, at: 1_000 });
 	// Every ask is the site's chat: there is no other view to ask for.
-	expect(app.askedAgain(ask, 7, null)).toBe(true);
-	expect(app.askedAgain(app.panelAsk(7, 2_000), 7, ask)).toBe(true);
-	// The ask the panel already followed, another window's, or none: nothing to start over.
-	expect(app.askedAgain(ask, 7, ask)).toBe(false);
-	expect(app.askedAgain(ask, 8, null)).toBe(false);
-	expect(app.askedAgain(undefined, 7, null)).toBe(false);
+	expect(app.askedAgain(ask, 7, 41, null)).toBe(true);
+	expect(app.askedAgain(app.panelAsk(7, 41, 2_000), 7, 41, ask)).toBe(true);
+	// The ask the panel already followed, another tab's or window's, or none: nothing to start over.
+	expect(app.askedAgain(ask, 7, 41, ask)).toBe(false);
+	expect(app.askedAgain(ask, 7, 42, null)).toBe(false);
+	expect(app.askedAgain(ask, 8, 41, null)).toBe(false);
+	expect(app.askedAgain(undefined, 7, 41, null)).toBe(false);
 
 	const spaces = [{ id: "a", name: "Farwell Castle" }, { id: "b", name: "Matcherino" }, { id: "c", name: "Vindicci" }, { id: "d", name: "Gnomon" }];
 	// The space picked last for this site, then the login's, then the one picked last for any site.

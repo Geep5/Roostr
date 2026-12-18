@@ -15,13 +15,14 @@ import { panelAsk } from "./app.js";
 const out = document.getElementById("out");
 const summary = document.getElementById("summary");
 
-// Open Roostr: the side panel, in this window, starting over on the page's site (app.js panelAsk).
-// The window is known before the click: Chrome opens a side panel only straight from the person's
-// click, so nothing is awaited before the open.
+// Open Roostr: this tab's side panel, starting over on the page's site (app.js panelAsk). Both are
+// known before the click: Chrome opens a side panel only straight from the person's click, so
+// nothing is awaited then. The panel is the tab's: another tab shows none, back again it's there.
 const windowId = (await chrome.windows.getCurrent()).id;
+const tabId = (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
 const openPanel = () => {
-  void chrome.storage.session.set({ panelAsk: panelAsk(windowId) });
-  void chrome.sidePanel.open({ windowId }).then(() => window.close());
+  void chrome.storage.session.set({ panelAsk: panelAsk(windowId, tabId ?? 0) });
+  void chrome.sidePanel.open(tabId === undefined ? { windowId } : { tabId }).then(() => window.close());
 };
 
 function el(tag, attrs = {}, ...children) {

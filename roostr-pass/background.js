@@ -73,10 +73,10 @@ async function goToLogin(id) {
   }
 }
 
-/** Open Roostr: the side panel of `windowId` on the page's site (a menu item or the shortcut is the user gesture it needs). */
-function openRoostr(windowId) {
-  void chrome.storage.session.set({ panelAsk: panelAsk(windowId) });
-  void chrome.sidePanel.open({ windowId }).catch((err) => console.warn("Roostr Ext side panel:", err));
+/** Open Roostr: the side panel of `tab`, on the page's site (a menu item or the shortcut is the user gesture it needs). The panel is that tab's: another tab shows none, back again it's there. */
+function openRoostr(tab) {
+  void chrome.storage.session.set({ panelAsk: panelAsk(tab.windowId, tab.id) });
+  void chrome.sidePanel.open({ tabId: tab.id }).catch((err) => console.warn("Roostr Ext side panel:", err));
 }
 
 let running = null;
@@ -155,14 +155,14 @@ chrome.notifications.onClicked.addListener(async (id) => {
 });
 
 chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
-  if (menuItemId === "roostr-open" && tab?.windowId !== undefined) openRoostr(tab.windowId);
+  if (menuItemId === "roostr-open" && tab?.id !== undefined) openRoostr(tab);
   if (menuItemId === "roostr-stop") void stopControl();
   if (menuItemId === "roostr-resume") void resumeControl();
 });
 
 // ⌥⇧R: Open Roostr.
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === "open-roostr" && tab?.windowId !== undefined) openRoostr(tab.windowId);
+  if (command === "open-roostr" && tab?.id !== undefined) openRoostr(tab);
 });
 
 /** What a pass depends on, in chrome.storage.local: which Roostr, and how to reach the host computer. */

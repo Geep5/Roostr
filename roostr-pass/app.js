@@ -46,15 +46,15 @@ export const objectRoute = (objectId) => `object/${encodeURIComponent(objectId)}
  * Open Roostr (the popup, the icon's menu, ⌥⇧R) asks the side panel of window `windowId` to start
  * over on the page's site: which space, then that space's Website object's chat. Kept as
  * `panelAsk` in chrome.storage.session, where the panel finds it when it opens and hears it when
- * it is already open.
+ * it is already open. The panel is per tab (sidepanel.js): `tabId` keeps a window's panels apart.
  */
-export function panelAsk(windowId, now = Date.now()) {
-  return { windowId, at: now };
+export function panelAsk(windowId, tabId = 0, now = Date.now()) {
+  return { windowId, tabId, at: now };
 }
 
-/** Whether `ask` is a new Open Roostr for the panel of `windowId` (not another window's, not the one it followed). */
-export function askedAgain(ask, windowId, followed) {
-  return ask?.windowId === windowId && ask.at !== followed?.at;
+/** Whether `ask` is a new Open Roostr for the panel of that tab (not another's, not the one it followed). */
+export function askedAgain(ask, windowId, tabId, followed) {
+  return ask?.windowId === windowId && (ask.tabId ?? 0) === tabId && ask.at !== followed?.at;
 }
 
 /**
