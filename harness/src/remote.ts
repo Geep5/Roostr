@@ -30,9 +30,9 @@
 
 import { SimplePool, finalizeEvent, nip44, verifyEvent, type Event, type Filter } from "nostr-tools";
 import { hostname } from "node:os";
-import { API, apiFetch, deleteField, setField, str, sv } from "./api";
+import { API, apiFetch, deleteField, flag, setField, str, sv } from "./api";
 import { websiteRequest } from "./websites";
-import { ownMachine } from "./machine";
+import { MAIN_KEY, ownMachine } from "./machine";
 import { loadIdentity, type Identity } from "./nostrsync";
 import { passRequest } from "./pass";
 import { machineId } from "./roster";
@@ -79,8 +79,8 @@ export interface RemoteDeps {
 	id: Pick<Identity, "sk" | "pk" | "conversationKey">;
 	/** This computer's machine_id. */
 	machine: string;
-	/** This computer's name, as `here` shows it. */
-	host: () => Promise<string>;
+	/** This computer's name, as `here` shows it, and whether it is the account's main computer (its Computer's "Main computer"). */
+	host: () => Promise<{ host: string; main: boolean }>;
 	/** A request to the store, authenticated; `path` starts with /api/. */
 	store: (path: string, init?: RequestInit) => Promise<Response>;
 	/** Roostr Ext's own request (remotePanel): its value, or an error saying why not. */
@@ -150,7 +150,7 @@ export class RemoteAnswerer {
 			return;
 		}
 		if (message.type === "who") {
-			await this.reply(client, { type: "here", machine: this.deps.machine, host: await this.deps.host() });
+			await this.reply(client, { type: "here", machine: this.deps.machine, ...(await this.deps.host()) });
 			return;
 		}
 		// Requests and subscriptions name their computer; `who` alone goes to every one.
@@ -384,7 +384,7 @@ async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 		machine,
 		host: async () => {
 			const mine = await ownMachine().catch(() => undefined);
-			return (mine && str(mine.fields, "name")) || hostname();
+			return { host: (mine && str(mine.fields, "name")) || hostname(), main: !!mine && flag(mine.fields, MAIN_KEY) };
 		},
 		store: (path, init) => apiFetch(`${API}${path}`, init),
 		panel: remotePanel,

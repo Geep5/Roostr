@@ -91,7 +91,7 @@ beforeEach(() => {
 	answerer = new RemoteAnswerer({
 		id: { sk, pk, conversationKey },
 		machine: MACHINE,
-		host: async () => "Mac Studio",
+		host: async () => ({ host: "Mac Studio", main: true }),
 		store: (path, init) => fetch(`${store.base}${path}`, init),
 		panel: async (method, params) => {
 			panelCalls.push([method, params]);
@@ -137,9 +137,9 @@ async function until(check: () => boolean, ms = 3000): Promise<void> {
 	}
 }
 
-test("who is answered with this computer's machine id and name", async () => {
+test("who is answered with this computer's machine id, name and whether it is the account's main computer", async () => {
 	await answerer.receive(request({ type: "who" }, { machine: null }));
-	expect(answers()).toEqual([{ type: "here", machine: MACHINE, host: "Mac Studio" }]);
+	expect(answers()).toEqual([{ type: "here", machine: MACHINE, host: "Mac Studio", main: true }]);
 	expect(sent[0].tags).toEqual([["c", CLIENT]]);
 });
 

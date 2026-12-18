@@ -149,11 +149,12 @@ export function unseal(id, clientId, event) {
   }
 }
 
-/** The hosts that answered `who`, in order of answer, one per machine. */
+/** The hosts that answered `who`, one per machine, in order of answer - the account's main computer first. */
 export function addHost(hosts, message) {
   if (message?.type !== "here" || typeof message.machine !== "string" || !message.machine) return hosts;
   if (hosts.some((h) => h.machine === message.machine)) return hosts;
-  return [...hosts, { machine: message.machine, host: typeof message.host === "string" && message.host ? message.host : message.machine }];
+  const host = { machine: message.machine, host: typeof message.host === "string" && message.host ? message.host : message.machine };
+  return message.main === true ? [host, ...hosts] : [...hosts, host];
 }
 
 /**

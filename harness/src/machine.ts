@@ -50,6 +50,8 @@ export const MACHINE_TYPE = "machine";
 export const KEEP_ALL_KEY = "keep_all_files";
 /** "Starts automatically": the OS service runs Roostr here (service.ts), so it comes back after a crash or a reboot. */
 export const AUTOSTART_KEY = "autostart";
+/** "Main computer": the one a browser without Roostr runs on (roostr.space's remote mode, remote.ts `here`). */
+export const MAIN_KEY = "main_computer";
 
 /** Started by the OS service: the supervisor's unit sets ROOSTR_SERVICE, and every program it runs inherits it. */
 const startsAutomatically = (): boolean => !!process.env.ROOSTR_SERVICE;
@@ -58,6 +60,7 @@ const startsAutomatically = (): boolean => !!process.env.ROOSTR_SERVICE;
 const COMPUTER_PROPERTIES = [
 	{ key: KEEP_ALL_KEY, name: "Keep every file", iconEmoji: "🗄️", readOnly: false },
 	{ key: AUTOSTART_KEY, name: "Starts automatically", iconEmoji: "🔁", readOnly: true },
+	{ key: MAIN_KEY, name: "Main computer", iconEmoji: "⭐", readOnly: false },
 ];
 
 /** The Computer checkboxes, seeded once in every space that holds a Computer object (like the credential properties). */

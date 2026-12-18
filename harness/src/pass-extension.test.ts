@@ -406,14 +406,16 @@ test("pipe messages are the account's own: self-encrypted, signed, tagged for th
 	expect(remote.pipeFilter(id, "client-1", 1_700_000_000_000)).toEqual({ kinds: [25081], authors: [id.pk], "#c": ["client-1"], since: 1_700_000_000 - 60 });
 });
 
-test("the computers that answered are listed once each, in order of answer", () => {
+test("the computers that answered are listed once each, in order of answer, the main computer first", () => {
 	let hosts: Array<{ machine: string; host: string }> = [];
-	hosts = remote.addHost(hosts, { type: "here", machine: "m1", host: "Mac Studio" });
+	hosts = remote.addHost(hosts, { type: "here", machine: "m1", host: "FIG's Mac mini" });
 	hosts = remote.addHost(hosts, { type: "here", machine: "m2", host: "" });
-	hosts = remote.addHost(hosts, { type: "here", machine: "m1", host: "Mac Studio" });
+	hosts = remote.addHost(hosts, { type: "here", machine: "m1", host: "FIG's Mac mini" });
 	hosts = remote.addHost(hosts, { type: "res", machine: "m3" });
+	hosts = remote.addHost(hosts, { type: "here", machine: "m4", host: "Mac Studio", main: true });
 	expect(hosts).toEqual([
-		{ machine: "m1", host: "Mac Studio" },
+		{ machine: "m4", host: "Mac Studio" },
+		{ machine: "m1", host: "FIG's Mac mini" },
 		{ machine: "m2", host: "m2" },
 	]);
 });
@@ -660,7 +662,7 @@ function relayToHost(sk: Uint8Array, answerPass: (params: Record<string, unknown
 	const answerer = new RemoteAnswerer({
 		id: { sk, pk, conversationKey: nip44.getConversationKey(sk, pk) },
 		machine: "machine-studio",
-		host: async () => "Mac Studio",
+		host: async () => ({ host: "Mac Studio", main: true }),
 		store: async () => new Response("{}"),
 		panel: async (method, params) => {
 			if (method !== "pass") throw new Error(`unknown request "${method}"`);
