@@ -79,6 +79,44 @@ function openRoostr(tab) {
   void chrome.sidePanel.open({ tabId: tab.id }).catch((err) => console.warn("Roostr Ext side panel:", err));
 }
 
+/**
+ * A tab-specific panel on every tab, enabled or not: open({tabId}) keeps a panel tab-scoped
+ * only where one is enabled; where it isn't, Chrome's global panel opens everywhere and the
+ * panel followed you across tabs. Enabled per tab once Open Roostr was used there; switching
+ * to a tab with none hides the panel, back to one with one shows it (sidePanel docs).
+ */
+async function panelFor(tabId, on) {
+  await chrome.sidePanel.setOptions({ tabId, path: "sidepanel.html", enabled: on }).catch(() => {});
+}
+
+// New tabs start with no tab-specific panel: the global one never shows Roostr where it was
+// never opened. A tab that had Open Roostr used on it is marked on first open (below).
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.id !== undefined) void panelFor(tab.id, false);
+});
+
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  const { panelTabs = {} } = await chrome.storage.session.get("panelTabs");
+  // Explicitly off for a tab that never had Open Roostr: without tab-specific options Chrome
+  // would show its global panel there.
+  await panelFor(tabId, !!panelTabs[tabId]);
+});
+
+// Open Roostr marks the tab's panel as tab-specific, so it stays this tab's on later switches.
+chrome.storage.onChanged.addListener((change, area) => {
+  if (area !== "session") return;
+  const ask = change.panelAsk?.newValue;
+  if (ask?.tabId) {
+    void (async () => {
+      const { panelTabs = {} } = await chrome.storage.session.get("panelTabs");
+      if (!panelTabs[ask.tabId]) {
+        await chrome.storage.session.set({ panelTabs: { ...panelTabs, [ask.tabId]: true } });
+      }
+      await panelFor(ask.tabId, true);
+    })();
+  }
+});
+
 let running = null;
 let again = false;
 

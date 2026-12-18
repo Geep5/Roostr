@@ -58,9 +58,10 @@ chrome://) just opens Roostr.
 
 It shows Roostr from your **host computer** - the one that serves your agents, say
 the Mac Studio - over your relay (remote mode, below), whether or not this computer
-runs Roostr too. **The panel is the tab's** (2.11): it closes as you switch to
-another tab and is back as you return, each tab keeping its own. Open Roostr
-again goes to the new page's site.
+runs Roostr too. **The panel is the tab's** (2.11): a tab-specific side panel is
+enabled where you opened Roostr and nowhere else (sidePanel.setOptions per tab),
+so it hides as you switch to a tab without one and is back as you return. Open
+Roostr again goes to the new page's site.
 
 **Use Roostr on this computer** (in the panel's ⋯ menu, offered while this computer's
 web app answers at http://127.0.0.1:5190/app - `cd harness && bun run service install
