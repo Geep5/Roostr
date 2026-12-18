@@ -35,9 +35,9 @@ export const chatRoute = (objectId) => `chat/${encodeURIComponent(objectId)}`;
  * they were on. The framed app puts it in the message's hidden context, so an agent answering on
  * another computer drives this Chrome instead of its own. The fragment never goes to the site.
  */
-export function browserUrl(address, browser, page = "") {
+export function browserUrl(address, browser, page = "", tab) {
   if (!browser?.machine) return address;
-  const handover = JSON.stringify({ machine: browser.machine, host: browser.host ?? "", url: page });
+  const handover = JSON.stringify({ machine: browser.machine, host: browser.host ?? "", url: page, ...(Number.isInteger(tab) ? { tab } : {}) });
   return `${address}${address.includes("#") ? "&" : "#"}roostr-browser=${encodeURIComponent(handover)}`;
 }
 

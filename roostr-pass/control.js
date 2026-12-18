@@ -320,6 +320,14 @@ const OPS = {
     await setAgentTabs(out.map((t) => t.tab));
     return out;
   },
+  /** The tab the person opened this chat from: join it to the agent's tabs and make that visible. */
+  async adopt({ tab }) {
+    const found = await chrome.tabs.get(tab).catch(() => null);
+    if (!found) throw new ControlError(`Tab ${tab} isn't open any more. Ask the person to reopen the chat from the page they mean.`, "gone");
+    if (!(await agentTabs()).includes(tab)) await setAgentTabs([...(await agentTabs()), tab]);
+    await addToGroup(found);
+    return snapshot(tab);
+  },
   /** `url` in `tab` (the agent's current tab) while it is still a Roostr tab, else in a new one in the group. */
   async open({ url, tab: into }) {
     if (!/^https?:\/\//i.test(url)) throw new ControlError("url must be absolute http(s)");

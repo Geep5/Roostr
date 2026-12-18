@@ -131,12 +131,12 @@ async function session() {
   return fresh;
 }
 
-/** The page the panel is on: its window's active tab. */
-async function pageUrl() {
+/** The page the panel is on: its window's active tab, with the id the browser tool can adopt. */
+async function pageTab() {
   const tab = await chrome.tabs.getCurrent().catch(() => undefined);
-  if (tab?.url) return tab.url;
+  if (tab?.url) return tab;
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return active?.url ?? "";
+  return active;
 }
 
 let opened = false;
@@ -274,7 +274,8 @@ window.addEventListener("blur", closeMenu);
 
 /** The page's site in Roostr: which space, then its Website object's chat; a page that isn't a website opens Roostr. */
 async function go() {
-  const url = await pageUrl();
+  const tab = await pageTab();
+  const url = tab?.url ?? "";
   place = null;
   showHeader();
   say("Finding this site in Roostr…");
@@ -285,7 +286,7 @@ async function go() {
     return trouble("Roostr couldn't look this site up", err);
   }
   if (!found?.site) return roostr.frame(roostr.address(""));
-  place = { url, site: found.site, spaces: found.spaces ?? [], suggested: found.suggested };
+  place = { url, tabId: tab?.id, site: found.site, spaces: found.spaces ?? [], suggested: found.suggested };
   showHeader();
   if (place.spaces.length === 0) {
     return say(el("strong", { textContent: "No space for this site" }), "None of your spaces is yours to keep this site's chat in.", el("div", { className: "spaces" }, el("button", { textContent: "Open Roostr", onclick: () => roostr.frame(roostr.address("")) })));
@@ -411,7 +412,7 @@ async function local() {
   opened = true;
   roostr = {
     ask: request,
-    address: (route) => browserUrl(pairingUrl(appRoute(APP, route), pairing), browser, place?.url),
+    address: (route) => browserUrl(pairingUrl(appRoute(APP, route), pairing), browser, place?.url, place?.tabId),
     frame: (address) => frameAt(address),
   };
   await go();
@@ -588,7 +589,7 @@ function hostReady(host) {
   linkTo(host);
   roostr = {
     ask: (method, params) => bridge.ask(method, params),
-    address: (route) => browserUrl(appRoute(remoteAddress, route), browser, place?.url),
+    address: (route) => browserUrl(appRoute(remoteAddress, route), browser, place?.url, place?.tabId),
     frame: (address) => {
       linkTo(host);
       frameAt(address);

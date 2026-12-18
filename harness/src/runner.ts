@@ -126,6 +126,7 @@ export interface RunOptions {
 	/** A spawned helper works in the same Chrome as its parent's chat. */
 	browserMachine?: string;
 	browserName?: string;
+	browserTab?: number;
 }
 
 /**
@@ -370,6 +371,7 @@ export async function runTurn(agentId: string, ref: ConvRef, opts: RunOptions = 
 		const origin = browserOrigin(conv, agentId, ref.threadId);
 		ctx.browserMachine = origin?.machine ?? opts.browserMachine;
 		ctx.browserName = origin?.host ?? opts.browserName;
+		ctx.browserTab = origin?.tab ?? opts.browserTab;
 		// Same checkout the Workspace prompt section describes; a missing
 		// directory means home, never a spawn failure.
 		const repo = str(folderHolder(agent, ctx.boundObject ? conv : null).fields, "repo_path");

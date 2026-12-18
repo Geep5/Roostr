@@ -267,6 +267,8 @@ export interface BrowserTurn {
 	surface: string;
 	/** The agent's space: where its screenshots are kept. */
 	space: string;
+	/** The exact Chrome tab the person chatted from; adopted as this chat's tab when it changes. */
+	tab?: number;
 }
 
 /** What the harness does besides talking to Chrome; swapped in tests. */
@@ -343,10 +345,16 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 	const notConnected = async (): Promise<Error> => new Error(`Chrome isn't open on ${await env.computer()} (or Roostr Ext there isn't connected), so nothing was done. Tell the person plainly: Chrome with Roostr Ext must be running on ${await env.computer()}.`);
 	if (!link) throw await notConnected();
 	const agent = { id: turn.agentId, name: await env.agentName(turn.agentId) };
+	const computer = await env.computer();
+	let adopted: PageSnapshot | undefined;
+	if (turn.tab !== undefined && chatTab.get(turn.surface) !== turn.tab) {
+		adopted = (await command("adopt", { tab: turn.tab }, agent)) as PageSnapshot;
+		chatTab.set(turn.surface, adopted.tab);
+	}
 	const page = async (op: string, args: Record<string, unknown>, textLimit = ACTION_TEXT): Promise<string> => {
 		const snap = (await command(op, args, agent)) as PageSnapshot;
 		chatTab.set(turn.surface, snap.tab);
-		return formatSnapshot(snap, textLimit);
+		return `Chrome on ${computer}\n${formatSnapshot(snap, textLimit)}`;
 	};
 	const tab = (): number => {
 		if (input.tab !== undefined && input.tab !== "") return numberArg(input.tab, "tab");
@@ -359,9 +367,9 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 		switch (action) {
 			case "tabs": {
 				const tabs = (await command("tabs", {}, agent)) as Array<{ tab: number; title: string; url: string; active: boolean }>;
-				if (tabs.length === 0) return "No Roostr tabs are open. Use action open with a url.";
+				if (tabs.length === 0) return `Chrome on ${computer}\nNo Roostr tabs are open. Use action open with a url.`;
 				const shared = chatTab.get(turn.surface);
-				return tabs.map((t) => `Tab ${t.tab}${t.tab === shared ? " (this chat's tab)" : ""}${t.active ? " (showing)" : ""} · ${quoted(t.title || "(untitled)")} · ${t.url}`).join("\n");
+				return `Chrome on ${computer}\n${tabs.map((t) => `Tab ${t.tab}${t.tab === shared ? " (this chat's tab)" : ""}${t.active ? " (showing)" : ""} · ${quoted(t.title || "(untitled)")} · ${t.url}`).join("\n")}`;
 			}
 			case "open": {
 				const url = String(input.url ?? "").trim();
@@ -369,6 +377,7 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 				// The tab named, else this chat's (Chrome makes one when it's gone); new_tab: a new one.
 				const fresh = input.new_tab === true || input.new_tab === "true";
 				const into = fresh ? undefined : input.tab !== undefined && input.tab !== "" ? tab() : chatTab.get(turn.surface);
+				if (adopted && into === adopted.tab && adopted.url === url) return `Chrome on ${computer}\n${formatSnapshot(adopted, ACTION_TEXT)}`;
 				return await page("open", into === undefined ? { url } : { url, tab: into });
 			}
 			case "snapshot":
@@ -379,7 +388,7 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 				const closing = tab();
 				await command("close", { tab: closing }, agent);
 				if (chatTab.get(turn.surface) === closing) chatTab.delete(turn.surface);
-				return `Tab ${closing} closed.`;
+				return `Chrome on ${computer}\nTab ${closing} closed.`;
 			}
 			case "scroll":
 				return await page("scroll", { tab: tab(), direction: input.direction === "up" ? "up" : "down", ...(input.ref !== undefined ? { ref: ref() } : {}) });
@@ -406,7 +415,7 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 				const file = await env.storeImage(Uint8Array.from(Buffer.from(shot.png, "base64")), `${site} ${new Date().toISOString().slice(0, 16).replace("T", " ")}.png`, turn.space);
 				if (input.show === true) await env.post(turn.surface, turn.agentId, `📸 ${site} - ${shot.title || shot.url}`, [file]);
 				return [
-					`Screenshot of tab ${tab()} (${shot.title || shot.url}): ${shot.width}×${shot.height}, the tab's visible part. A point in it is the x and y that click and hover take. ${toolImage(file)}`,
+					`Chrome on ${computer}\nScreenshot of tab ${tab()} (${shot.title || shot.url}): ${shot.width}×${shot.height}, the tab's visible part. A point in it is the x and y that click and hover take. ${toolImage(file)}`,
 					input.show === true ? "It is posted in this chat too - don't post it again." : "Only you see it; pass show: true to post one in this chat for the person.",
 				].join("\n");
 			}

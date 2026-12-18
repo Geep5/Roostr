@@ -52,6 +52,8 @@ export interface ToolContext {
 	browserMachine?: string;
 	/** That computer's name, for errors and the model. */
 	browserName?: string;
+	/** The exact Chrome tab the person was on, to adopt for this chat. */
+	browserTab?: number;
 }
 
 type Handler = (input: Record<string, unknown>, ctx: ToolContext) => Promise<string>;

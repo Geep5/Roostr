@@ -385,6 +385,9 @@ export function remotePanel(method: string, params: Record<string, unknown>): Pr
 		if (["agentId", "surface", "space"].some((key) => typeof value[key] !== "string")) {
 			return Promise.reject(new Error("browser needs the agent, chat and space ids"));
 		}
+		if (value.tab !== undefined && (typeof value.tab !== "number" || !Number.isInteger(value.tab) || value.tab < 0)) {
+			return Promise.reject(new Error("browser tab must be a Chrome tab id"));
+		}
 		return remoteBrowserAction(turn as BrowserTurn, input as Record<string, unknown>);
 	}
 	return method === "pass" ? passRequest(params) : websiteRequest(method, params);

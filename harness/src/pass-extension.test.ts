@@ -834,9 +834,9 @@ test("a space in the panel's list shows its picture, else its emoji, else its fi
 test("the framed chat carries which Chrome it is from beside the pairing or bridge hand-over", () => {
 	const browser = { machine: "machine-laptop", host: "Grant’s MacBook Pro" };
 	const page = "https://qbo.intuit.com/app?a=1&b=2";
-	const local = app.browserUrl("http://127.0.0.1:5190/app/chat/w#roostr-pair=session", browser, page);
-	expect(local).toBe(`http://127.0.0.1:5190/app/chat/w#roostr-pair=session&roostr-browser=${encodeURIComponent(JSON.stringify({ ...browser, url: page }))}`);
-	const remoteUrl = app.browserUrl("https://roostr.space/app/chat/w#roostr-bridge=1", browser, page);
-	expect(JSON.parse(decodeURIComponent(remoteUrl.split("roostr-browser=")[1]))).toEqual({ ...browser, url: page });
+	const local = app.browserUrl("http://127.0.0.1:5190/app/chat/w#roostr-pair=session", browser, page, 42);
+	expect(local).toBe(`http://127.0.0.1:5190/app/chat/w#roostr-pair=session&roostr-browser=${encodeURIComponent(JSON.stringify({ ...browser, url: page, tab: 42 }))}`);
+	const remoteUrl = app.browserUrl("https://roostr.space/app/chat/w#roostr-bridge=1", browser, page, 42);
+	expect(JSON.parse(decodeURIComponent(remoteUrl.split("roostr-browser=")[1]))).toEqual({ ...browser, url: page, tab: 42 });
 	expect(app.browserUrl("https://roostr.space/app", null, page)).toBe("https://roostr.space/app");
 });

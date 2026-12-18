@@ -40,6 +40,8 @@ export interface BrowserOrigin {
 	machine: string;
 	host: string;
 	page: string;
+	/** The exact Chrome tab the person was on, when handed over. */
+	tab?: number;
 }
 
 /**
@@ -56,10 +58,12 @@ export function browserOrigin(object: ObjectJSON, agentId: string, threadId = HU
 		const context = meta["context"] ?? "";
 		const machine = /^Browser machine: (.+)$/m.exec(context)?.[1]?.trim();
 		if (!machine) return null;
+		const tab = /^Browser tab: (\d+)$/m.exec(context)?.[1];
 		return {
 			machine,
 			host: /^Chrome: (.*)$/m.exec(context)?.[1]?.trim() ?? "",
 			page: /^Page: (.*)$/m.exec(context)?.[1]?.trim() ?? "",
+			...(tab ? { tab: Number(tab) } : {}),
 		};
 	}
 	return null;

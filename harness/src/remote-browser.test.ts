@@ -27,7 +27,7 @@ function answer(client: RemoteBrowserClient, request: Event, body: unknown, stat
 
 test("a browser request is encrypted to the named computer and its answer returns the page text", async () => {
 	const { client, sent } = setup();
-	const turn = { agentId: "agent-1", surface: "website-1", space: "space-1" };
+	const turn = { agentId: "agent-1", surface: "website-1", space: "space-1", tab: 42 };
 	const call = client.call("machine-laptop", turn, { action: "open", url: "https://qbo.intuit.com/" });
 	await new Promise((r) => setTimeout(r, 0));
 	expect(sent).toHaveLength(1);
@@ -57,7 +57,7 @@ test("the receiving computer runs browserAct with the same chat and action", asy
 		got = { turn, input };
 		return "QuickBooks · Dashboard";
 	});
-	const turn = { agentId: "agent-1", surface: "website-1", space: "space-1" };
+	const turn = { agentId: "agent-1", surface: "website-1", space: "space-1", tab: 42 };
 	const input = { action: "snapshot" };
 	await expect(remotePanel("browser", { turn, input })).resolves.toBe("QuickBooks · Dashboard");
 	expect(got).toEqual({ turn, input });

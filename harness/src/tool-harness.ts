@@ -314,7 +314,7 @@ export function harnessFor(ctx: ToolContext): HarnessServe {
 			requireGrant(ctx, "browser");
 			if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("input must be an object");
 			// The chat this turn answers in: the object's, or on the agent's own page the agent's.
-			const turn = { agentId: ctx.agentId, surface: ctx.boundObject || ctx.agentId, space: ctx.channelId };
+			const turn = { agentId: ctx.agentId, surface: ctx.boundObject || ctx.agentId, space: ctx.channelId, ...(ctx.browserTab !== undefined ? { tab: ctx.browserTab } : {}) };
 			if (ctx.browserMachine && ctx.browserMachine !== (await machineId())) {
 				try {
 					return await browserOnComputer(ctx.browserMachine, turn, input as Record<string, unknown>);
