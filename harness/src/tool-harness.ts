@@ -28,6 +28,8 @@ import { fileHoldup, skillReady } from "./skillmgr";
 import { listSkills } from "./skills";
 import { scoreWithSkill } from "./jev";
 import { browserAct } from "./pass-browser";
+import { browserOnComputer } from "./remote-browser";
+import { machineId } from "./roster";
 import type { HarnessServe } from "./tool-host";
 import type { AskMessage, CredentialAnswer, HarnessApi, HarnessMethod, ShellRun } from "./tool-sdk";
 import type { ToolContext } from "./tools";
@@ -312,7 +314,16 @@ export function harnessFor(ctx: ToolContext): HarnessServe {
 			requireGrant(ctx, "browser");
 			if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("input must be an object");
 			// The chat this turn answers in: the object's, or on the agent's own page the agent's.
-			return browserAct({ agentId: ctx.agentId, surface: ctx.boundObject || ctx.agentId, space: ctx.channelId }, input as Record<string, unknown>);
+			const turn = { agentId: ctx.agentId, surface: ctx.boundObject || ctx.agentId, space: ctx.channelId };
+			if (ctx.browserMachine && ctx.browserMachine !== (await machineId())) {
+				try {
+					return await browserOnComputer(ctx.browserMachine, turn, input as Record<string, unknown>);
+				} catch (error) {
+					const where = ctx.browserName || "the computer this chat came from";
+					throw new Error(`${where}'s Chrome: ${error instanceof Error ? error.message : String(error)}`);
+				}
+			}
+			return browserAct(turn, input as Record<string, unknown>);
 		},
 		credential: async ([service, pick]) => {
 			const found = await credentialFor(ctx, textArg(service, "service"), pick === undefined ? "" : textArg(pick, "pick").trim());

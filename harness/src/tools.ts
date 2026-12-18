@@ -48,6 +48,10 @@ export interface ToolContext {
 	toolset?: Toolset;
 	/** The agent's Project folder (`repo_path`) on this machine - shell_exec's cwd when set. */
 	workspacePath?: string;
+	/** The Chrome this turn's latest human message came from; browser actions route there. */
+	browserMachine?: string;
+	/** That computer's name, for errors and the model. */
+	browserName?: string;
 }
 
 type Handler = (input: Record<string, unknown>, ctx: ToolContext) => Promise<string>;

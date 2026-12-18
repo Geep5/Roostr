@@ -18,6 +18,7 @@
 import type { ObjectJSON } from "./api";
 import { convBlocks, HUMAN_THREAD } from "./conv";
 import { isReaction, reactionLine } from "./reactions";
+
 import {
 	BLOCK_COMPACTION,
 	BLOCK_TOOL_RESULT,
@@ -33,6 +34,37 @@ import {
 	type ToolResultPart,
 	type Turn,
 } from "./types";
+
+/** Which Chrome the latest human message came from, as Roostr Ext's hidden context names it. */
+export interface BrowserOrigin {
+	machine: string;
+	host: string;
+	page: string;
+}
+
+/**
+ * The browser machine for this turn's tools. The latest human message decides: a message without
+ * a browser hand-over clears an older one, while the agent's own replies leave it in place.
+ */
+export function browserOrigin(object: ObjectJSON, agentId: string, threadId = HUMAN_THREAD): BrowserOrigin | null {
+	const rows = convBlocks(object, threadId);
+	for (let i = rows.length - 1; i >= 0; i--) {
+		const custom = rows[i].block.content.custom;
+		if (custom?.contentType !== "chat") continue;
+		const meta = custom.meta ?? {};
+		if (isReaction(meta) || (meta["author"] ?? "") === agentId) continue;
+		const context = meta["context"] ?? "";
+		const machine = /^Browser machine: (.+)$/m.exec(context)?.[1]?.trim();
+		if (!machine) return null;
+		return {
+			machine,
+			host: /^Chrome: (.*)$/m.exec(context)?.[1]?.trim() ?? "",
+			page: /^Page: (.*)$/m.exec(context)?.[1]?.trim() ?? "",
+		};
+	}
+	return null;
+}
+
 
 /** Base chars-per-token guess; calibrated by the agent's token_ratio field. */
 const CHARS_PER_TOKEN = 2.8;

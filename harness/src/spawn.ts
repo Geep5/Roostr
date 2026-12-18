@@ -106,6 +106,8 @@ export async function spawnSubagent(task: string, templateName: string, parentCt
 					submitted = content;
 				},
 				systemSuffix: template.systemSuffix,
+				browserMachine: parentCtx.browserMachine,
+				browserName: parentCtx.browserName,
 			});
 		} catch (err) {
 			// The parent may work around it; the person still sees why, on the object.

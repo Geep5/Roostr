@@ -35,6 +35,7 @@ import { websiteRequest } from "./websites";
 import { MAIN_KEY, ownMachine } from "./machine";
 import { loadIdentity, type Identity } from "./nostrsync";
 import { passRequest } from "./pass";
+import { browserAct, type BrowserTurn } from "./pass-browser";
 import { machineId } from "./roster";
 
 export const REMOTE_KIND = 25081;
@@ -361,12 +362,31 @@ export function pacedSend(
 	};
 }
 
+/** Test seam for the remote browser action; null restores browserAct. */
+let remoteBrowserAction = browserAct;
+export function setRemoteBrowserAction(next: typeof browserAct | null): void {
+	remoteBrowserAction = next ?? browserAct;
+}
+
 /**
  * Roostr Ext's own requests over the relay: "pass" (the popup's logins, pass.ts passRequest - only
- * its watch list and a cookie delivery, checked as GET /pass/watch and POST /pass/cookies are),
+ * its watch list and a cookie delivery, checked as GET /pass/watch and POST /pass/cookies are);
+ * "browser" (remote-browser.ts: an agent driving the Chrome its chat came from, on this computer);
  * else the side panel's (websites.ts websiteRequest: "website", "website_open"). Nothing else.
  */
 export function remotePanel(method: string, params: Record<string, unknown>): Promise<unknown> {
+	if (method === "browser") {
+		const turn = params.turn;
+		const input = params.input;
+		if (typeof turn !== "object" || turn === null || Array.isArray(turn) || typeof input !== "object" || input === null || Array.isArray(input)) {
+			return Promise.reject(new Error("browser needs its turn and input"));
+		}
+		const value = turn as Record<string, unknown>;
+		if (["agentId", "surface", "space"].some((key) => typeof value[key] !== "string")) {
+			return Promise.reject(new Error("browser needs the agent, chat and space ids"));
+		}
+		return remoteBrowserAction(turn as BrowserTurn, input as Record<string, unknown>);
+	}
 	return method === "pass" ? passRequest(params) : websiteRequest(method, params);
 }
 

@@ -25,7 +25,9 @@
  * ({type:"request", id, method, params}) and the harness answers ({type:
  * "reply", id, ok, value | error}): "app" with this computer's local web app
  * and a UI session for it (`appPairing`), which the panel hands the app - so
- * it opens signed in, with no pairing step; "website" with the spaces the
+ * it opens signed in, with no pairing step; "computer" with this computer's
+ * machine id and name, which the panel hands the app so its chats name the
+ * Chrome they came from; "website" with the spaces the
  * page's site can be chatted about in (websites.ts), and "website_open" with
  * its Website object in the space the person picked, made there if need be.
  */
@@ -37,6 +39,7 @@ import { storeUpload } from "./files";
 import { apiFetch } from "./local-api-auth";
 import { WEB_ORIGIN } from "./web";
 import { thisComputerName } from "./workspace";
+import { machineId } from "./roster";
 
 // ── The link ────────────────────────────────────────────────────
 
@@ -119,7 +122,7 @@ export async function appPairing(): Promise<{ url: string; session: UiSession }>
 /** A request from the extension: its reply goes back over the same link. */
 async function answerRequest(from: BrowserLink, id: string, method: string, params: Record<string, unknown>): Promise<void> {
 	try {
-		const value = method === "app" ? await appPairing() : await env.websiteRequest(method, params);
+		const value = method === "app" ? await appPairing() : method === "computer" ? { machine: await machineId(), host: await env.computer() } : await env.websiteRequest(method, params);
 		from.send(JSON.stringify({ type: "reply", id, ok: true, value }));
 	} catch (err) {
 		from.send(JSON.stringify({ type: "reply", id, ok: false, error: err instanceof Error ? err.message : String(err) }));

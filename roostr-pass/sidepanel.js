@@ -36,7 +36,7 @@
 // go over the same link. The popup's logins follow the same choice (pass.js
 // passMode).
 
-import { appRoute, askedAgain, chatRoute, embedded, objectRoute, orderSpaces, pairingUrl, sessionUsable, spaceIconOf } from "./app.js";
+import { appRoute, askedAgain, browserUrl, chatRoute, embedded, objectRoute, orderSpaces, pairingUrl, sessionUsable, spaceIconOf } from "./app.js";
 import { RelayPipe } from "./relay.js";
 import { Bridge, DEFAULT_RELAYS, HOST_TIMEOUT_MS, LOCAL_APP, addHost, appMessage, appOrigin, identity, newClientId, offersLocal, panelMode, parseKey, parseRelays, pipeFilter, remoteAppAddress, requestTags, seal, unseal } from "./remote.js";
 
@@ -403,14 +403,15 @@ async function local() {
   showHeader();
   let pairing;
   try {
-    pairing = await session();
+    // The session opens the app; the identity tells its agents which Chrome this chat is from.
+    [pairing, browser] = await Promise.all([session(), request("computer").catch(() => null)]);
   } catch (err) {
     return show("Roostr isn't connected on this computer", `${err.message ?? err} It connects by itself once Roostr runs here.`);
   }
   opened = true;
   roostr = {
     ask: request,
-    address: (route) => pairingUrl(appRoute(APP, route), pairing),
+    address: (route) => browserUrl(pairingUrl(appRoute(APP, route), pairing), browser, place?.url),
     frame: (address) => frameAt(address),
   };
   await go();
@@ -426,6 +427,8 @@ let remoteAddress = "";
 let pipe = null;
 /** The chosen computer's link: the app's daemon while Roostr is framed, and the panel's own requests. */
 let bridge = null;
+/** This Chrome's computer ({machine, host}) when its own Roostr answers; chats carry it for browser tools. */
+let browser = null;
 /** Who gets `here` answers while the panel lists the account's computers. */
 let onHere = null;
 
@@ -437,6 +440,8 @@ window.addEventListener("message", (event) => {
 async function remote() {
   const stored = await chrome.storage.local.get(["remoteKey", "remoteRelays", "remoteHost", "remoteClientId"]);
   if (!stored.remoteKey) return setup(stored.remoteRelays);
+  // Remote Roostr answers the chat, but browser work still belongs in this computer's Chrome.
+  browser = await request("computer").catch(() => null);
   let id;
   try {
     id = identity(stored.remoteKey);
@@ -583,7 +588,7 @@ function hostReady(host) {
   linkTo(host);
   roostr = {
     ask: (method, params) => bridge.ask(method, params),
-    address: (route) => appRoute(remoteAddress, route),
+    address: (route) => browserUrl(appRoute(remoteAddress, route), browser, place?.url),
     frame: (address) => {
       linkTo(host);
       frameAt(address);

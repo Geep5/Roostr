@@ -31,6 +31,17 @@ export function appRoute(app, route) {
 export const chatRoute = (objectId) => `chat/${encodeURIComponent(objectId)}`;
 
 /**
+ * Which Chrome the person is chatting from: this computer's machine id and name, and the page
+ * they were on. The framed app puts it in the message's hidden context, so an agent answering on
+ * another computer drives this Chrome instead of its own. The fragment never goes to the site.
+ */
+export function browserUrl(address, browser, page = "") {
+  if (!browser?.machine) return address;
+  const handover = JSON.stringify({ machine: browser.machine, host: browser.host ?? "", url: page });
+  return `${address}${address.includes("#") ? "&" : "#"}roostr-browser=${encodeURIComponent(handover)}`;
+}
+
+/**
  * The chat page's address with `roostr-embed=1` beside the hand-over in its fragment
  * (`#roostr-pair=…`, `#roostr-bridge=1`): the app then shows its messages and composer alone,
  * under the panel's own header - no tab strip, back button or title.

@@ -16,7 +16,7 @@ import { addConvBlock, agentThreadOn, convKey, humanRef, postTo, type ConvRef } 
 import { chatBlocks, ingestedOriginBlocks, ingestIntoChat } from "./surfaces";
 import { objectContext } from "./spacemap";
 import { compactionConfig, doCompact, shouldAutoCompact } from "./compaction";
-import { buildConversationView, estimateAskTokens, estimateTokens, type ConversationView } from "./conversation";
+import { browserOrigin, buildConversationView, estimateAskTokens, estimateTokens, type ConversationView } from "./conversation";
 import { loadAttachments } from "./attachments";
 import { callLLM, isContextOverflowError, modelProvider } from "./llm";
 import { channelInstructions, listSkills, skillsPromptSection } from "./skills";
@@ -123,6 +123,9 @@ export interface RunOptions {
 	systemSuffix?: string;
 	/** True when this turn answers another agent: agent_ask is withheld. */
 	a2aTurn?: boolean;
+	/** A spawned helper works in the same Chrome as its parent's chat. */
+	browserMachine?: string;
+	browserName?: string;
 }
 
 /**
@@ -363,6 +366,10 @@ export async function runTurn(agentId: string, ref: ConvRef, opts: RunOptions = 
 		// The object this turn is about is where its transcript lives: the
 		// object naming this agent, or its space - never the agent's own page.
 		ctx.boundObject = ref.objectId === agentId ? undefined : ref.objectId;
+		// Browser work follows the Chrome the latest human message came from, not this computer's.
+		const origin = browserOrigin(conv, agentId, ref.threadId);
+		ctx.browserMachine = origin?.machine ?? opts.browserMachine;
+		ctx.browserName = origin?.host ?? opts.browserName;
 		// Same checkout the Workspace prompt section describes; a missing
 		// directory means home, never a spawn failure.
 		const repo = str(folderHolder(agent, ctx.boundObject ? conv : null).fields, "repo_path");

@@ -7,7 +7,7 @@
 
 import { expect, test } from "bun:test";
 import type { BlockJSON, ObjectJSON } from "./api";
-import { classifyBlocks, groupIntoTurns, repairToolPairs } from "./conversation";
+import { browserOrigin, classifyBlocks, groupIntoTurns, repairToolPairs } from "./conversation";
 import { BLOCK_TOOL_RESULT, BLOCK_TOOL_USE } from "./types";
 
 const AGENT = "agent-1";
@@ -57,4 +57,17 @@ test("a message's context reaches the model beside its words, never as its words
 	const items = classifyBlocks(obj, AGENT, THREAD);
 	expect(items[0]).toMatchObject({ kind: "user_text", text: "what's due?", context: "About this page: Invoices - https://qbo.intuit.com/" });
 	expect(groupIntoTurns(items)[0].content).toEqual([{ type: "text", text: "[from person] what's due?\n\n[context: About this page: Invoices - https://qbo.intuit.com/]" }]);
+});
+
+test("browser actions follow the latest human message's Chrome, through the agent's replies", () => {
+	const laptop = "Browser machine: machine-laptop\nChrome: Grant’s MacBook Pro\nPage: https://qbo.intuit.com/";
+	const obj = thread([
+		block("one", "chat", { author: "person", text: "check QuickBooks", context: laptop }),
+		block("answer", "chat", { author: AGENT, text: "I’ll look" }),
+		block("tool", BLOCK_TOOL_USE, { tool_use_id: "t1", tool_name: "browser", input: "{}" }),
+	]);
+	expect(browserOrigin(obj, AGENT, THREAD)).toEqual({ machine: "machine-laptop", host: "Grant’s MacBook Pro", page: "https://qbo.intuit.com/" });
+	// A later message from the app, without Roostr Ext's hand-over, must not keep using the laptop.
+	const elsewhere = thread([...obj.blocks.filter((b) => b.id !== THREAD), block("two", "chat", { author: "person", text: "now check mail" })]);
+	expect(browserOrigin(elsewhere, AGENT, THREAD)).toBeNull();
 });
