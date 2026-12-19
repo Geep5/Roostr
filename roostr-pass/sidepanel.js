@@ -36,7 +36,7 @@
 // go over the same link. The popup's logins follow the same choice (pass.js
 // passMode).
 
-import { appRoute, askedAgain, browserUrl, chatRoute, embedded, objectRoute, orderSpaces, pairingUrl, sessionUsable, spaceIconOf } from "./app.js";
+import { appRoute, askedAgain, browserUrl, chatRoute, embedded, objectRoute, orderSpaces, pairingUrl, rememberedSpace, sessionUsable, spaceIconOf } from "./app.js";
 import { RelayPipe } from "./relay.js";
 import { Bridge, DEFAULT_RELAYS, HOST_TIMEOUT_MS, LOCAL_APP, addHost, appMessage, appOrigin, identity, newClientId, offersLocal, panelMode, parseKey, parseRelays, pipeFilter, remoteAppAddress, requestTags, seal, unseal } from "./remote.js";
 
@@ -299,10 +299,21 @@ async function go() {
   if (place.spaces.length === 0) {
     return say(el("strong", { textContent: "No space for this site" }), "None of your spaces is yours to keep this site's chat in.", el("div", { className: "spaces" }, el("button", { textContent: "Open Roostr", onclick: () => roostr.frame(roostr.address("")) })));
   }
+  // Once this site has a space, open its chat at once. The chip switches it later; the picker is
+  // only for a first choice (or a remembered space that no longer exists).
+  const { siteSpaces = {} } = await chrome.storage.local.get("siteSpaces");
+  const remembered = rememberedSpace(place.spaces, siteSpaces[place.site]);
+  if (remembered) {
+    try {
+      return await openIn(remembered);
+    } catch (err) {
+      return trouble(`Roostr couldn't open the chat in ${remembered.name}`, err);
+    }
+  }
   await pickSpace();
 }
 
-/** Which space the site's chat is in - always asked, the last one picked for the site first: its Website object there is opened, or made there. */
+/** First choice for this site; afterwards `go` opens its remembered chat directly. */
 async function pickSpace() {
   const { site, spaces, suggested } = place;
   const { websiteSpace = "", siteSpaces = {} } = await chrome.storage.local.get(["websiteSpace", "siteSpaces"]);

@@ -52,6 +52,11 @@ export function embedded(address) {
 /** "Open in Roostr": the whole app on that object (`/app/object/<id>`). */
 export const objectRoute = (objectId) => `object/${encodeURIComponent(objectId)}`;
 
+/** The chat to open without asking: this site's remembered space, or the only possible one. */
+export function rememberedSpace(spaces, rememberedId) {
+  return spaces.find((space) => space.id === rememberedId) ?? (spaces.length === 1 ? spaces[0] : null);
+}
+
 /**
  * Open Roostr (the popup, the icon's menu, ⌥⇧R) asks the side panel of window `windowId` to start
  * over on the page's site: which space, then that space's Website object's chat. Kept as

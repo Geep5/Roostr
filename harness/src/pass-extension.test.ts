@@ -841,3 +841,13 @@ test("the framed chat carries which Chrome it is from beside the pairing or brid
 	const unidentified = app.browserUrl("https://roostr.space/app", null, page);
 	expect(JSON.parse(decodeURIComponent(unidentified.split("roostr-browser=")[1]))).toMatchObject({ machine: "unidentified", url: page });
 });
+
+test("a site's chosen space opens directly next time; several first choices still ask", () => {
+	const matcherino = { id: "space-matcherino", name: "Matcherino" };
+	const castle = { id: "space-castle", name: "Farwell Castle" };
+	expect(app.rememberedSpace([castle, matcherino], "space-matcherino")).toBe(matcherino);
+	expect(app.rememberedSpace([castle, matcherino], "space-other")).toBeNull();
+	expect(app.rememberedSpace([castle, matcherino], undefined)).toBeNull();
+	expect(app.rememberedSpace([matcherino], "space-other")).toBe(matcherino);
+	expect(app.rememberedSpace([], "space-matcherino")).toBeNull();
+});
