@@ -4,6 +4,7 @@ package core
 import "core:encoding/json"
 import "core:strings"
 import "core:testing"
+import "core:unicode/utf8"
 
 text_state :: proc(text: string, allocator := context.allocator) -> Object_State {
 	s: Object_State
@@ -35,6 +36,21 @@ text_snippet_clamps_lowered_offsets :: proc(t: ^testing.T) {
 	severe := strings.concatenate({strings.repeat("\xff", 64, context.temp_allocator), "NEEDLE rest"}, context.temp_allocator)
 	s2 := text_state(severe, context.temp_allocator)
 	testing.expect(t, text_snippet(&s2, "needle") == "", "clamped window must not slice out of bounds")
+}
+
+// The window around a hit can start or end inside a character. Half of one is no UTF-8, and the
+// whole reply holding it no JSON: searching "paypal" answered nothing.
+@(test)
+text_snippet_keeps_characters_whole :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	quotes := strings.repeat("’", 40)
+	for shift in 0 ..< 3 {
+		pad := strings.repeat("a", shift)
+		s := text_state(strings.concatenate({quotes, pad, "paypal", pad, quotes}))
+		snippet := text_snippet(&s, "paypal")
+		testing.expect(t, strings.contains(snippet, "paypal"), snippet)
+		testing.expectf(t, utf8.valid_string(snippet), "shift %d cuts a character", shift)
+	}
 }
 
 // A query's sources are types. `agent` is also the guest-list property; a

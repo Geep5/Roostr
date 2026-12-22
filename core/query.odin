@@ -449,6 +449,9 @@ text_snippet :: proc(s: ^Object_State, needle: string) -> string {
 		// original before slicing.
 		start := clamp(idx - 40, 0, len(text))
 		end := clamp(idx + len(n) + 60, 0, len(text))
+		// Never through a character: a byte of one alone makes the reply unreadable.
+		for start < end && text[start] & 0xC0 == 0x80 do start += 1
+		for end < len(text) && text[end] & 0xC0 == 0x80 do end += 1
 		if start >= end do return ""
 		out := text[start:end]
 		if start > 0 do out = strings.concatenate({"…", out}, context.temp_allocator)
