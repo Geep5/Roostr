@@ -9,7 +9,7 @@
 import { SimplePool, finalizeEvent, nip44, verifyEvent, type Event, type Filter } from "nostr-tools";
 import type { BrowserTurn } from "./pass-browser";
 import { loadIdentity, type Identity } from "./nostrsync";
-import { REMOTE_KIND, pacedSend } from "./remote";
+import { REMOTE_KIND, listenRemote, pacedSend } from "./remote";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const PARTS_MAX_AGE_MS = 120_000;
@@ -163,7 +163,7 @@ async function liveClient(): Promise<RemoteBrowserClient> {
 	}
 	const send = pacedSend((event) => Promise.any(pool.publish(id.relays, event)));
 	const client = new RemoteBrowserClient({ id, send });
-	pool.subscribeMany(id.relays, client.filter(), { onevent: (event) => void client.receive(event) });
+	listenRemote(pool, id.relays, () => client.filter(), (event) => void client.receive(event));
 	return client;
 }
 

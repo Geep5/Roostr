@@ -401,6 +401,20 @@ export function remotePanel(method: string, params: Record<string, unknown>): Pr
 	return method === "pass" ? passRequest(params) : websiteRequest(method, params);
 }
 
+/**
+ * Hear `filter`'s events from every relay, each copy: the caller drops repeats by event id.
+ * Not pool.subscribeMany: it keeps every event id for the subscription's life, and nostr-tools cuts
+ * that id out of the raw message with slice(), which in Bun keeps the whole message (up to 64 KB) in memory.
+ */
+export function listenRemote(pool: SimplePool, relays: string[], filter: () => Filter, onevent: (event: Event) => void): void {
+	for (const url of relays) {
+		pool.ensureRelay(url, { connectionTimeout: 10_000 }).then(
+			(relay) => void relay.subscribe([filter()], { onevent }),
+			(err) => log(`not listening on ${url}: ${err instanceof Error ? err.message : String(err)}`),
+		);
+	}
+}
+
 /** Connect to the account's relays and answer; throws when no relay can be reached. */
 async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 	const machine = await machineId();
@@ -421,7 +435,7 @@ async function startOnce(id: Identity): Promise<RemoteAnswerer> {
 		panel: remotePanel,
 		send: pacedSend((event) => Promise.any(pool.publish(id.relays, event))),
 	});
-	pool.subscribeMany(id.relays, answerer.filter(), { onevent: (event) => void answerer.receive(event) });
+	listenRemote(pool, id.relays, () => answerer.filter(), (event) => void answerer.receive(event));
 	log(`answering for this computer (${machine.slice(0, 8)}) on ${id.relays.join(", ")}`);
 	return answerer;
 }
