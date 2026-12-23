@@ -116,36 +116,46 @@ function strItems(v: ValueJSON | undefined): string[] {
 	return (v?.valuesValue?.items ?? []).map((i) => i.stringValue).filter((s): s is string => typeof s === "string");
 }
 
-export function convertViewFilters(obj: ObjectJSON, rels: Map<string, RelDef>): Array<Record<string, unknown>> {
-	const items = obj.fields["viewFilters"]?.valuesValue?.items ?? [];
-	const out: Array<Record<string, unknown>> = [];
-	for (const item of items) {
-		const e = item.mapValue?.entries;
-		if (!e) continue;
-		const key = e["key"]?.stringValue ?? "";
-		const condition = e["condition"]?.stringValue ?? "equal";
-		// A relative-date rule (`numberOfDaysAgo`): the value is a day count.
-		const quickOption = e["quickOption"]?.stringValue || undefined;
-		const values = strItems(e["value"]);
-		if (!key) continue;
-		const format = key === "createdAt" || key === "updatedAt" ? "number" : (rels.get(key)?.format ?? "shorttext");
-		let value: unknown;
-		if (quickOption) value = values[0] !== undefined ? Number(values[0]) : undefined;
-		else if (format === "checkbox") value = true;
-		else if (condition === "in" || condition === "notIn" || condition === "allIn" || condition === "exactIn") value = values;
-		else if (format === "number" || format === "date") value = values[0] !== undefined ? Number(values[0]) : undefined;
-		else value = values[0];
-		if (
-			condition !== "empty" &&
-			condition !== "notEmpty" &&
-			condition !== "exists" &&
-			format !== "checkbox" &&
-			(value === undefined || value === "" || (Array.isArray(value) && value.length === 0))
-		)
-			continue;
-		out.push(quickOption ? { key, condition, quickOption, value } : { key, condition, value });
+/** Quick options that say nothing without a number of days or a date. */
+const COUNTED = new Set(["exactDate", "numberOfDaysAgo", "numberOfDaysNow"]);
+
+/** One stored rule, or a group of them (`operator` and `nested`), as the engine takes it; null while it has no value yet. */
+function convertRule(e: Record<string, ValueJSON>, rels: Map<string, RelDef>): Record<string, unknown> | null {
+	const operator = e["operator"]?.stringValue;
+	if (operator || e["nested"]) {
+		const nested = convertRules(e["nested"], rels);
+		return nested.length ? { operator: operator === "or" ? "or" : "and", nested } : null;
 	}
-	return out;
+	const key = e["key"]?.stringValue ?? "";
+	if (!key) return null;
+	const condition = e["condition"]?.stringValue ?? "equal";
+	if (condition === "empty" || condition === "notEmpty" || condition === "exists") return { key, condition };
+	const values = strItems(e["value"]);
+	const dated = key === "createdAt" || key === "updatedAt";
+	const format = dated ? "number" : (rels.get(key)?.format ?? "shorttext");
+	// A date compared with a range of days ("lastWeek"), or one its value counts or names; "within" a bare date is its day.
+	const quickOption = e["quickOption"]?.stringValue || ((dated || format === "date") && condition === "in" ? "exactDate" : "");
+	const number = values[0]?.trim() ? Number(values[0]) : undefined;
+	if (quickOption && !COUNTED.has(quickOption)) return { key, condition, quickOption };
+	let value: unknown;
+	if (quickOption) value = number;
+	else if (format === "checkbox") value = true;
+	else if (condition === "in" || condition === "notIn" || condition === "allIn" || condition === "exactIn") value = values.some(Boolean) ? values : undefined;
+	else if (format === "number" || format === "date") value = number;
+	else value = values[0] || undefined;
+	if (value === undefined || Number.isNaN(value)) return null;
+	return quickOption ? { key, condition, quickOption, value } : { key, condition, value };
+}
+
+function convertRules(rules: ValueJSON | undefined, rels: Map<string, RelDef>): Array<Record<string, unknown>> {
+	return (rules?.valuesValue?.items ?? []).flatMap((item) => {
+		const rule = item.mapValue ? convertRule(item.mapValue.entries, rels) : null;
+		return rule ? [rule] : [];
+	});
+}
+
+export function convertViewFilters(obj: ObjectJSON, rels: Map<string, RelDef>): Array<Record<string, unknown>> {
+	return convertRules(obj.fields["viewFilters"], rels);
 }
 
 /** The body that runs a saved view exactly as the UI would; a type runs as everything of that type (its page's set). */
@@ -222,11 +232,17 @@ export async function viewRowProps(view: ObjectJSON, rows: QueryRow[], rels: Map
 	});
 }
 
+/** The properties filter rules are about, those in groups too. */
+function filterKeys(rules: ValueJSON | undefined): string[] {
+	return (rules?.valuesValue?.items ?? []).flatMap((i) => {
+		const e = i.mapValue?.entries;
+		return e?.["nested"] ? filterKeys(e["nested"]) : [e?.["key"]?.stringValue ?? ""].filter(Boolean);
+	});
+}
+
 function viewSummary(v: QueryRow | ObjectJSON): string {
 	const sources = strItems(v.fields["setOf"]);
-	const filters = (v.fields["viewFilters"]?.valuesValue?.items ?? [])
-		.map((i) => i.mapValue?.entries?.["key"]?.stringValue)
-		.filter(Boolean);
+	const filters = filterKeys(v.fields["viewFilters"]);
 	const kind = v.typeKey === "collection" ? "collection" : `query of ${sources.join("+") || "anything"}`;
 	return filters.length ? `${kind}, filtered on ${filters.join(", ")}` : kind;
 }
@@ -306,7 +322,14 @@ export async function buildTypeContext(obj: ObjectJSON, spaceId: string): Promis
 
 // ── 3. connections ────────────────────────────────────────────────
 
-const SYSTEM_FIELDS = new Set(["channel", "collectionIds", "viewFilters", "viewSorts", "viewRelations", "pinnedIds", "setOf", "featuredRelations"]);
+const SYSTEM_FIELDS = new Set([
+	"channel", "collectionIds", "viewFilters", "viewSorts", "viewRelations", "pinnedIds", "setOf", "featuredRelations",
+	// How a view looks (the website's roostr-core views.rs).
+	"viewEndKey", "viewCover", "viewCoverFit", "viewCardSize", "viewListSize", "viewHideIcon", "viewWrap", "viewGroupColors", "viewPageLimit", "viewDefaultType", "viewDefaultTemplate",
+]);
+
+/** The list of an object's further views; a property a person named "Views" has the same key. */
+const isViewList = (key: string, v: ValueJSON) => key === "views" && !!v.valuesValue?.items.some((i) => i.mapValue);
 
 export async function buildNeighborhood(objectId: string, spaceId: string): Promise<string> {
 	const [obj, rels, sf] = await Promise.all([fetchObject(objectId), relationDefs(spaceId), spaceFilterFor(spaceId)]);
@@ -378,7 +401,7 @@ export async function buildObjectSummary(obj: ObjectJSON, spaceId: string): Prom
 	// published prompt's content hash - flip between identical prompts, and
 	// each flip was two permanent commits on the agent object.
 	for (const [key, v] of Object.entries(obj.fields).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-		if (SYSTEM_FIELDS.has(key) || key === "name" || key === "iconEmoji") continue;
+		if (SYSTEM_FIELDS.has(key) || isViewList(key, v) || key === "name" || key === "iconEmoji") continue;
 		const r = rels.get(key);
 		let val = "";
 		if (v.stringValue !== undefined) val = v.stringValue;

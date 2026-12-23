@@ -246,3 +246,77 @@ query_text_ranks_title_matches_first :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(records), len(want))
 	for id, i in want do if i < len(records) do testing.expect_value(t, json_str(records[i], "id"), id)
 }
+
+// Months and years are calendar ones, UTC like the days and weeks; "N days ago" is that one day.
+@(test)
+quick_options_are_calendar_ranges :: proc(t: ^testing.T) {
+	day :: proc(y, m, d: i64) -> f64 {
+		return f64(days_from_civil(y, m, d)) * DAY_MS
+	}
+	Case :: struct {
+		option:      string,
+		value:       f64,
+		now:         f64,
+		first, last: f64, // The first day in it, and the last.
+	}
+	noon := DAY_MS / 2
+	// 31 January of a leap year, and 31 December: where counting in days goes wrong.
+	jan, dec := day(2024, 1, 31) + noon, day(2025, 12, 31) + DAY_MS - 1
+	for c in ([]Case{
+		{"lastMonth", 0, jan, day(2023, 12, 1), day(2023, 12, 31)},
+		{"currentMonth", 0, jan, day(2024, 1, 1), day(2024, 1, 31)},
+		{"nextMonth", 0, jan, day(2024, 2, 1), day(2024, 2, 29)},
+		{"lastYear", 0, jan, day(2023, 1, 1), day(2023, 12, 31)},
+		{"currentYear", 0, jan, day(2024, 1, 1), day(2024, 12, 31)},
+		{"nextYear", 0, jan, day(2025, 1, 1), day(2025, 12, 31)},
+		{"lastMonth", 0, dec, day(2025, 11, 1), day(2025, 11, 30)},
+		{"nextMonth", 0, dec, day(2026, 1, 1), day(2026, 1, 31)},
+		{"currentYear", 0, dec, day(2025, 1, 1), day(2025, 12, 31)},
+		{"numberOfDaysAgo", 31, jan, day(2023, 12, 31), day(2023, 12, 31)},
+		{"numberOfDaysNow", 1, jan, day(2024, 2, 1), day(2024, 2, 1)},
+		{"numberOfDaysNow", 0, jan, day(2024, 1, 31), day(2024, 1, 31)},
+	}) {
+		range, ok := quick_option_range(c.option, Plain{kind = .Number, num = c.value}, c.now)
+		testing.expect(t, ok, c.option)
+		testing.expectf(t, range.start == c.first && range.end == c.last + DAY_MS - 1, "%s: %v", c.option, range)
+	}
+	february, _ := quick_option_range("nextMonth", plain_null(), jan)
+	at :: proc(ms: f64) -> Plain {
+		return Plain{kind = .Number, num = ms}
+	}
+	testing.expect(t, eval_date_window(at(day(2024, 2, 29) + noon), "in", february))
+	testing.expect(t, !eval_date_window(at(day(2024, 3, 1)), "in", february))
+	testing.expect(t, !eval_date_window(plain_null(), "in", february), "no date is within no month")
+	testing.expect(t, eval_date_window(plain_null(), "notIn", february))
+}
+
+// Anytype sorts a select by its options' own order (Todo, Doing, Done), not by their names.
+@(test)
+query_sorts_a_select_by_its_options_order :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	states := make(map[string]^Object_State)
+	add :: proc(states: ^map[string]^Object_State, id: string, value: Value) {
+		s := new(Object_State)
+		s.id = id
+		s.type_key = "task"
+		s.fields = make([dynamic]Value_Entry)
+		s.blocks = make([dynamic]Block)
+		if value.kind != .None do append(&s.fields, Value_Entry{key = "stage", value = value})
+		states[id] = s
+	}
+	add(&states, "a", string_value("Done"))
+	add(&states, "b", list_value({string_value("Todo")}))
+	add(&states, "c", list_value({string_value("Doing")}))
+	add(&states, "d", list_value({string_value("Todo"), string_value("Doing")}))
+	add(&states, "e", string_value("Gone")) // An option deleted since.
+	add(&states, "f", {})
+	order :: proc(states: map[string]^Object_State, dir: string) -> string {
+		body, err := json.parse(transmute([]byte)strings.concatenate({`{"sorts":[{"key":"stage","type":"`, dir, `","emptyPlacement":"end","customOrder":["Todo","Doing","Done"]}]}`}), parse_integers = true)
+		if err != nil do return "unreadable"
+		ids := make([dynamic]string)
+		for r in json_array(query_result(states, body, 0), "records") do append(&ids, json_str(r, "id"))
+		return strings.join(ids[:], "")
+	}
+	testing.expect_value(t, order(states, "asc"), "bdcaef")
+	testing.expect_value(t, order(states, "desc"), "eacdbf")
+}

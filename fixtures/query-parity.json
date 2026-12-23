@@ -1151,7 +1151,7 @@
             "key": "when",
             "condition": "equal",
             "quickOption": "numberOfDaysAgo",
-            "value": 2
+            "value": 1
           }
         ]
       },
@@ -1175,15 +1175,14 @@
             "key": "when",
             "condition": "equal",
             "quickOption": "numberOfDaysNow",
-            "value": 2
+            "value": 7
           }
         ]
       },
       "ids": [
-        "a",
-        "c"
+        "d"
       ],
-      "total": 2
+      "total": 1
     },
     {
       "name": "date-exactDate",

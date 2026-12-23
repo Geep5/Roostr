@@ -265,16 +265,43 @@ quick_option_range :: proc(option: string, value: Plain, now_unix_ms: f64) -> (Q
 		return {week_start - 7 * DAY_MS, week_start - 1}, true
 	case "nextWeek":
 		return {week_start + 7 * DAY_MS, week_start + 14 * DAY_MS - 1}, true
+	case "lastMonth":
+		return quick_months(day_start, -1, 1), true
+	case "currentMonth":
+		return quick_months(day_start, 0, 1), true
+	case "nextMonth":
+		return quick_months(day_start, 1, 1), true
+	case "lastYear":
+		return quick_months(day_start, -12, 12), true
+	case "currentYear":
+		return quick_months(day_start, 0, 12), true
+	case "nextYear":
+		return quick_months(day_start, 12, 12), true
+	// That one day, as Anytype's getDateRange: "on or after 7 days ago" starts with it,
+	// "on or before 7 days from now" ends with it.
 	case "numberOfDaysAgo":
-		return {day_start - days * DAY_MS, day_start - 1}, true
+		s := day_start - days * DAY_MS
+		return {s, s + DAY_MS - 1}, true
 	case "numberOfDaysNow":
-		return {day_start, day_start + days * DAY_MS - 1}, true
+		s := day_start + days * DAY_MS
+		return {s, s + DAY_MS - 1}, true
 	case "exactDate":
 		ts := value.num
 		s := ts - mod_f64(ts, DAY_MS)
 		return {s, s + DAY_MS - 1}, true
 	}
 	return {}, false
+}
+
+/** `length` whole UTC months, `offset` months from the one `day_start` is in; a length of 12 is that calendar year. */
+@(private = "file")
+quick_months :: proc(day_start: f64, offset, length: i64) -> Quick_Range {
+	y, m, _ := civil_from_days(i64(day_start / DAY_MS))
+	first := y * 12 + (length == 12 ? 0 : m - 1) + offset
+	start :: proc(month: i64) -> f64 {
+		return f64(days_from_civil(floor_div(month, 12), month - floor_div(month, 12) * 12 + 1, 1)) * DAY_MS
+	}
+	return {start(first), start(first + length) - 1}
 }
 
 mod_f64 :: proc(a, b: f64) -> f64 {
@@ -356,12 +383,13 @@ eval_condition :: proc(v: Plain, condition: string, filter_value: Plain) -> bool
 }
 
 eval_date_window :: proc(v: Plain, condition: string, window: Quick_Range) -> bool {
-	if v.kind != .Number do return condition == "notEqual"
+	if v.kind != .Number do return condition == "notEqual" || condition == "notIn"
 	x := v.num
 	switch condition {
-	case "equal", "":
+	// "Is within last week" is `in` with the window as its value.
+	case "equal", "in", "":
 		return x >= window.start && x <= window.end
-	case "notEqual":
+	case "notEqual", "notIn":
 		return x < window.start || x > window.end
 	case "greater":
 		return x > window.end
@@ -467,6 +495,8 @@ Sort_Spec :: struct {
 	key:             string,
 	desc:            bool,
 	empty_placement: string,
+	// `customOrder`: where each value stands (a select's options, in their own order).
+	order:           map[string]int,
 }
 
 // `matched` is the number of objects the filters selected, before paging:
@@ -514,11 +544,18 @@ run_query :: proc(
 	if sv, ok := json_field(body, "sorts"); ok {
 		if arr, aok := sv.(json.Array); aok {
 			for sspec in arr {
-				append(&sorts, Sort_Spec{
+				spec := Sort_Spec{
 					key = json_str(sspec, "key"),
 					desc = json_str(sspec, "type") == "desc",
 					empty_placement = json_str(sspec, "emptyPlacement"),
-				})
+				}
+				if custom := json_array(sspec, "customOrder"); len(custom) > 0 {
+					spec.order = make(map[string]int, context.temp_allocator)
+					for item, i in custom {
+						if name, is_string := item.(json.String); is_string && !(string(name) in spec.order) do spec.order[string(name)] = i
+					}
+				}
+				append(&sorts, spec)
 			}
 		}
 	}
@@ -600,10 +637,23 @@ sort_less :: proc(a, b: ^Object_State, user_data: rawptr) -> bool {
 			empty_first := s.empty_placement == "start"
 			return ea ? empty_first : !empty_first
 		}
-		c := compare_plain(va, vb)
+		c := len(s.order) > 0 ? compare_ordered(va, vb, s.order) : compare_plain(va, vb)
 		if c != 0 do return s.desc ? c > 0 : c < 0
 	}
 	return strings.compare(a.id, b.id) < 0
+}
+
+/** Item by item by their place in `order`; what it doesn't name comes after, by itself. */
+compare_ordered :: proc(a, b: Plain, order: map[string]int) -> int {
+	la, lb := as_list(a), as_list(b)
+	for i in 0 ..< min(len(la), len(lb)) {
+		pa, a_named := order[plain_string(la[i])]
+		pb, b_named := order[plain_string(lb[i])]
+		if a_named != b_named do return a_named ? -1 : 1
+		if a_named && pa != pb do return pa - pb
+		if !a_named do if c := compare_plain(la[i], lb[i]); c != 0 do return c
+	}
+	return len(la) - len(lb)
 }
 
 // A query's sources (`setOf`) are object types, OR'd: it selects objects of
