@@ -156,7 +156,7 @@ async function install(): Promise<void> {
 	const webArg = argValue("--web");
 	const web = webArg ? resolve(webArg) : "";
 	if (!existsSync(DAEMON)) fail(`No store binary at ${DAEMON}. Build it first, in ${REPO_DIR}: odin build src -o:speed -out:glon-odin`);
-	if (web && !existsSync(join(web, "gpui/scripts/build-web.sh"))) fail(`--web ${webArg}: no gpui/scripts/build-web.sh in ${web} (the RoostrWebsite repo)`);
+	if (web && !existsSync(join(web, "app/scripts/build-web.sh"))) fail(`--web ${webArg}: no app/scripts/build-web.sh in ${web} (the RoostrWebsite repo)`);
 	const args = [process.execPath, "run", "src/service.ts", "run", ...(web ? ["--web", web] : [])];
 	// `bun run` prepends every node_modules/.bin up the tree; the service needs only the user's own PATH.
 	const path = [...new Set((process.env.PATH ?? "/usr/bin:/bin").split(":").filter((dir) => dir && !dir.endsWith("/node_modules/.bin")))];

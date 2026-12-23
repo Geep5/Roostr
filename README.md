@@ -13,7 +13,7 @@ text, never the secret.
 
 The substrate is **glon**, built on Odin + Rust: a native backend
 serving the Change-DAG, with the object editor / queries / channels /
-discussions app (GPUI, desktop and browser) as a pure client. Your Nostr key is your identity, sync
+discussions app (desktop, phone and browser) as a pure client. Your Nostr key is your identity, sync
 rides relays. Native and browser builds run the same Odin domain engine —
 the browser gets it as WebAssembly, so the web view works offline with a
 durable outbox and no account at all.
@@ -51,9 +51,9 @@ GLON_RECORDS=1 ./glon-odin journal  # record mode: the unsent patches
 cd harness && bun run sync         # record sync (recordsync.ts) when the store is in record mode, else legacy (nostrsync.ts)
 cd harness && bun run serve        # optional: agents and machine integrations
 
-# The single UI source is the sibling RoostrWebsite repository (GPUI, gpui/):
+# The single UI source is the sibling RoostrWebsite repository (NSH, app/):
 cd harness && bun run src/web.ts ../../RoostrWebsite
-# Builds gpui/web-dist with gpui/scripts/build-web.sh when it is missing or
+# Builds app/web-dist with app/scripts/build-web.sh when it is missing or
 # older than its sources, then serves it. Open http://127.0.0.1:5190/app: the
 # page pairs with the store here and shows its one-use pairing code.
 ```
@@ -75,7 +75,7 @@ With `--web <RoostrWebsite repo>` it also runs the web app
 carry `<meta name="roostr-mode" content="daemon">`, so a new tab there uses
 this computer's store rather than a browser replica (a choice made in the
 tab's Settings still wins). The store and harness accept any loopback origin,
-and only a loopback page may read the pairing code. It builds `gpui/web-dist`
+and only a loopback page may read the pairing code. It builds `app/web-dist`
 first whenever that is missing or older than its sources (Rust's
 `wasm32-unknown-unknown` target and `cargo` on the service's `PATH`), so
 `bun run service restart` after a pull serves the new code.
@@ -105,8 +105,8 @@ build-xcframework.mjs
 src/           native disk store, authenticated HTTP/SSE, identity and key files
 harness/       Bun services: independent Nostr sync; optional agent/tool harness
 ../RoostrWebsite/
-               canonical UI: Rust/GPUI app (gpui/) for the desktop and, as wasm,
-               roostr.space; paired-daemon and browser-replica backends
+               canonical UI: one Rust app (app/, on NSH) for the Mac, the iPhone and,
+               as wasm, roostr.space; paired-daemon and browser-replica backends
                (no mirrored UI source in this repository)
 ../RoostrIOS/  Swift host: GlonCore actor over the xcframework, SwiftUI shell
 ```

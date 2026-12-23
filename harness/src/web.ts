@@ -1,7 +1,7 @@
 /**
  * The local web app (`bun run service install --web <RoostrWebsite repo>`):
- * roostr.space's app, built by the website repo's `gpui/scripts/build-web.sh`
- * into `gpui/web-dist/`, served on http://127.0.0.1:5190 the way the site's
+ * roostr.space's app, built by the website repo's `app/scripts/build-web.sh`
+ * into `app/web-dist/`, served on http://127.0.0.1:5190 the way the site's
  * Caddyfile serves it: `/<path>` is answered by `<path>`, `<path>.html`,
  * `<path>/index.html`, else `200.html` (the workspace, /app/**).
  *
@@ -22,11 +22,11 @@ export const WEB_PORT = 5190;
 export const WEB_ORIGIN = `http://${WEB_HOST}:${WEB_PORT}`;
 
 /** Everything build-web.sh reads, relative to the RoostrWebsite repo. */
-const INPUTS = ["gpui/Cargo.toml", "gpui/Cargo.lock", "gpui/.cargo", "gpui/crates", "gpui/vendor", "gpui/scripts/build-web.sh", "static"];
+const INPUTS = ["app/Cargo.toml", "app/Cargo.lock", "app/crates", "app/scripts/build-web.sh", "gpui/crates", "static"];
 /** Directories under the inputs that are build output, not input. */
 const SKIPPED: Record<string, true> = { target: true, node_modules: true, ".git": true };
 /** What a finished build always writes. */
-const OUTPUTS = ["index.html", "200.html", "main.js", "roostr_web.js", "roostr_web_bg.wasm", "engine.wasm", "engine-core.json"];
+const OUTPUTS = ["index.html", "200.html", "j.html", "main.js", "engine.wasm", "engine-core.json"];
 const MODE_META = `<meta name="roostr-mode" content="daemon" />`;
 
 function newest(path: string): number {
@@ -42,12 +42,12 @@ function newest(path: string): number {
 
 /** Why web-dist must be built first, or null when it is current. */
 export function buildReason(repo: string): string | null {
-	const dist = join(repo, "gpui/web-dist");
+	const dist = join(repo, "app/web-dist");
 	const missing = OUTPUTS.find((file) => !existsSync(join(dist, file)));
-	if (missing) return `gpui/web-dist/${missing} is missing`;
+	if (missing) return `app/web-dist/${missing} is missing`;
 	const built = Math.min(...OUTPUTS.map((file) => statSync(join(dist, file)).mtimeMs));
 	const changed = INPUTS.find((input) => newest(join(repo, input)) > built);
-	return changed ? `${changed} changed since gpui/web-dist was built` : null;
+	return changed ? `${changed} changed since app/web-dist was built` : null;
 }
 
 /** The file Caddy's `try_files {path} {path}.html {path}/index.html /200.html` picks, or null. */
@@ -109,20 +109,20 @@ export async function respond(dist: string, request: Request, upstream: typeof f
 
 if (import.meta.main) {
 	const repo = resolve(process.argv[2] ?? "");
-	const script = join(repo, "gpui/scripts/build-web.sh");
+	const script = join(repo, "app/scripts/build-web.sh");
 	if (!process.argv[2] || !existsSync(script)) {
-		console.error(`usage: bun run src/web.ts <path to the RoostrWebsite repo> (no gpui/scripts/build-web.sh in ${repo})`);
+		console.error(`usage: bun run src/web.ts <path to the RoostrWebsite repo> (no app/scripts/build-web.sh in ${repo})`);
 		process.exit(1);
 	}
 	const reason = buildReason(repo);
 	if (reason) {
-		console.log(`[web] ${reason}: building it with gpui/scripts/build-web.sh`);
-		if (Bun.spawnSync({ cmd: [script], cwd: join(repo, "gpui"), stdout: "inherit", stderr: "inherit" }).exitCode !== 0) {
-			console.error("[web] gpui/scripts/build-web.sh failed");
+		console.log(`[web] ${reason}: building it with app/scripts/build-web.sh`);
+		if (Bun.spawnSync({ cmd: [script], cwd: join(repo, "app"), stdout: "inherit", stderr: "inherit" }).exitCode !== 0) {
+			console.error("[web] app/scripts/build-web.sh failed");
 			process.exit(1);
 		}
 	}
-	const dist = join(repo, "gpui/web-dist");
+	const dist = join(repo, "app/web-dist");
 	Bun.serve({ hostname: WEB_HOST, port: WEB_PORT, fetch: (request) => respond(dist, request) });
 	console.log(`[web] Roostr on ${WEB_ORIGIN}/app, serving ${dist}`);
 }
