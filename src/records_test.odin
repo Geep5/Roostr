@@ -488,6 +488,20 @@ records_contract :: proc(t: ^testing.T) {
 	act(t, &tw, p("vanish", {"object_id", task}))
 	_, task_left := object_json(task)
 	testing.expect(t, !task_left && !os.exists(record_path(task)), "a vanished object's record is purged")
+	// Its unsent patches go too; another object's, and its own vanish notice, stay.
+	waiting :: proc(name: string) -> string {
+		path, _ := filepath.join({journal_root(), name}, context.temp_allocator)
+		return path
+	}
+	unsent := waiting(fmt.tprintf("%016x-%s.pb", 1, task))
+	notice := waiting(fmt.tprintf("%016x-%s.vanish", 1, task))
+	kept := waiting(fmt.tprintf("%016x-not-%s.pb", 1, task))
+	os.make_directory(journal_root())
+	for path in ([]string{unsent, notice, kept}) do _ = os.write_entire_file(path, []byte{0})
+	records_purge(task)
+	testing.expect(t, !os.exists(unsent), "a vanished object's unsent patch is purged")
+	testing.expect(t, os.exists(notice) && os.exists(kept), "a purge leaves the vanish notice and other objects' patches")
+	_, _ = os.remove(notice), os.remove(kept)
 	testing.expect(t, records_sync_refused("/api/changes") && records_sync_refused("/api/bases/build") && records_sync_refused("/api/sync/digest"), "sync routes refuse in record mode")
 	testing.expect(t, !records_sync_refused("/api/mutate") && !records_sync_refused("/api/objects"), "local routes stay")
 	testing.expect_value(t, file_count(changes_dir), dag_files) // still untouched

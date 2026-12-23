@@ -106,8 +106,13 @@ enforce_vanished_locked :: proc() -> int {
 	vanished := vanished_locked()
 	if len(vanished) == 0 do return 0
 	reclaimed := 0
+	if g_store.record_mode {
+		gone := make(map[string]bool, allocator = context.temp_allocator)
+		for object_id in vanished do if object_id != VANISH_LOG_ID do gone[object_id] = true
+		reclaimed += records_purge_all(gone)
+	}
 	for object_id in vanished {
-		if purge_object_files(object_id) > 0 do reclaimed += 1
+		if !g_store.record_mode && purge_object_files(object_id) > 0 do reclaimed += 1
 		delete_key(&g_store.states, object_id)
 		delete_key(&g_store.bases, object_id)
 		delete_key(&g_store.records, object_id)

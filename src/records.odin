@@ -211,15 +211,30 @@ records_load_all :: proc(alloc := context.allocator) {
  * own patch carries the vanish); its DAG files stay.
  */
 records_purge :: proc(object_id: string) -> int {
-	if !object_id_safe(object_id) do return 0
-	removed := os.remove(record_path(object_id)) == nil ? 1 : 0
-	suffix := strings.concatenate({"-", object_id, ".pb"}, context.temp_allocator)
-	if dir, err := os.open(journal_root()); err == nil {
-		files, ferr := os.read_dir(dir, -1, context.temp_allocator)
-		os.close(dir)
-		if ferr == nil {
-			for f in files do if strings.has_suffix(f.name, suffix) && os.remove(f.fullpath) == nil do removed += 1
-		}
+	gone := make(map[string]bool, allocator = context.temp_allocator)
+	gone[object_id] = true
+	return records_purge_all(gone)
+}
+
+/**
+ * The same for many objects, reading the journal once: a load purges every
+ * id ever vanished, and the journal can hold thousands of patches.
+ */
+records_purge_all :: proc(gone: map[string]bool) -> int {
+	removed := 0
+	for object_id in gone {
+		if object_id_safe(object_id) && os.remove(record_path(object_id)) == nil do removed += 1
+	}
+	dir, err := os.open(journal_root())
+	if err != nil do return removed
+	files, ferr := os.read_dir(dir, -1, context.temp_allocator)
+	os.close(dir)
+	if ferr != nil do return removed
+	for f in files {
+		// <stamp>-<object id>.pb
+		at := strings.index_byte(f.name, '-')
+		if at < 0 || !strings.has_suffix(f.name, ".pb") do continue
+		if f.name[at + 1:len(f.name) - len(".pb")] in gone && os.remove(f.fullpath) == nil do removed += 1
 	}
 	return removed
 }
