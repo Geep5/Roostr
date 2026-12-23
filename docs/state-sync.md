@@ -396,8 +396,7 @@ A base whose base64 needs more than `WIRE_MAX_CHUNKS` (64) parts - over
 
 Hosts: daemon + harness (`glonOdin`), and the Rust replica
 (`RoostrWebsite/gpui/crates/roostr-replica`, `src/sync/history.rs`) shared
-by the web app and the iOS app (`RoostrWebsite/gpui/crates/roostr-ios`,
-hosted by `RoostrIOS`). The core (`core/`, linked natively and as WASM)
+by the web app and the iOS app (`RoostrWebsite/app`). The core (`core/`, linked natively and as WASM)
 owns: base encode/decode/hash, current-base choice,
 live/orphan classification, rebase change construction, replay from base,
 sealing/opening bases.
