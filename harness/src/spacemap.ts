@@ -11,6 +11,7 @@
 
 import { API, apiFetch, fetchObject, guestAgents, query, queryAll, str, type ObjectJSON, type QueryRow, type ValueJSON } from "./api";
 import { roleOf, type Role } from "./property-roles";
+import { withZone } from "./zone";
 
 // ── space filter (objects with no stamp belong to the default space) ──
 
@@ -42,7 +43,7 @@ async function queryTotal(body: Record<string, unknown>): Promise<number> {
 	const res = await apiFetch(`${API}/api/query`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ ...body, limit: 1 }),
+		body: JSON.stringify({ ...withZone(body), limit: 1 }),
 	});
 	if (!res.ok) return 0;
 	return ((await res.json()) as { total?: number }).total ?? 0;

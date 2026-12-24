@@ -2,6 +2,7 @@
 package core
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:strings"
 import "core:testing"
 import "core:unicode/utf8"
@@ -247,7 +248,7 @@ query_text_ranks_title_matches_first :: proc(t: ^testing.T) {
 	for id, i in want do if i < len(records) do testing.expect_value(t, json_str(records[i], "id"), id)
 }
 
-// Months and years are calendar ones, UTC like the days and weeks; "N days ago" is that one day.
+// Months and years are calendar ones, like the days and weeks; "N days ago" is that one day.
 @(test)
 quick_options_are_calendar_ranges :: proc(t: ^testing.T) {
 	day :: proc(y, m, d: i64) -> f64 {
@@ -288,6 +289,44 @@ quick_options_are_calendar_ranges :: proc(t: ^testing.T) {
 	testing.expect(t, !eval_date_window(at(day(2024, 3, 1)), "in", february))
 	testing.expect(t, !eval_date_window(plain_null(), "in", february), "no date is within no month")
 	testing.expect(t, eval_date_window(plain_null(), "notIn", february))
+}
+
+// Dates are stored as local midnights. In the evening in California it is tomorrow in UTC: "today"
+// is still today there, and a month the clocks change in begins and ends at its own midnights.
+@(test)
+quick_options_follow_the_askers_clock :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	HOUR :: 3_600_000.0
+	at :: proc(m, d: i64, hours: f64) -> f64 {
+		return f64(days_from_civil(2026, m, d)) * DAY_MS + hours * HOUR
+	}
+	// Pacific: 7 hours behind from 8 March 10:00 UTC, 8 behind from 1 November 09:00 UTC.
+	body, _ := json.parse_string(fmt.tprintf(`{{"zone":[[0,-480],[%d,-420],[%d,-480]]}}`, i64(at(3, 8, 10)), i64(at(11, 1, 9))), parse_integers = true)
+	zone := zone_of(body)
+	testing.expect_value(t, len(zone), 3)
+	Case :: struct {
+		option:     string,
+		value, now: f64,
+		start, end: f64,
+	}
+	evening := at(12, 24, 1) // 23 December, 17:00.
+	for c in ([]Case{
+		{"today", 0, evening, at(12, 23, 8), at(12, 24, 8)},
+		{"tomorrow", 0, evening, at(12, 24, 8), at(12, 25, 8)},
+		{"currentWeek", 0, evening, at(12, 21, 8), at(12, 28, 8)},
+		{"exactDate", at(7, 4, 7), evening, at(7, 4, 7), at(7, 5, 7)},
+		{"lastMonth", 0, evening, at(11, 1, 7), at(12, 1, 8)},
+		{"today", 0, at(11, 1, 20), at(11, 1, 7), at(11, 2, 8)}, // A day of 25 hours.
+		{"numberOfDaysAgo", 60, evening, at(10, 24, 7), at(10, 25, 7)},
+	}) {
+		range, ok := quick_option_range(c.option, Plain{kind = .Number, num = c.value}, c.now, zone)
+		testing.expect(t, ok, c.option)
+		testing.expectf(t, range.start == c.start && range.end == c.end - 1, "%s: %v", c.option, range)
+	}
+	// East of Greenwich a day begins the evening before, in UTC.
+	tokyo := []Zone_Step{{0, 9 * HOUR}}
+	range, _ := quick_option_range("today", plain_null(), at(12, 23, 20), tokyo)
+	testing.expect(t, range.start == at(12, 23, 15) && range.end == at(12, 24, 15) - 1)
 }
 
 // Anytype sorts a select by its options' own order (Todo, Doing, Done), not by their names.

@@ -243,9 +243,66 @@ Quick_Range :: struct {
 	end:   f64,
 }
 
-quick_option_range :: proc(option: string, value: Plain, now_unix_ms: f64) -> (Quick_Range, bool) {
-	// Shared native/browser contract: UTC day boundaries, Monday-start weeks.
-	day_start := now_unix_ms - mod_f64(now_unix_ms, DAY_MS)
+/** From `from` (ms) on, the asker's clock is `offset` ms ahead of UTC. */
+Zone_Step :: struct {
+	from:   f64,
+	offset: f64,
+}
+
+/**
+ * The asker's clock: the query's `zone`, `[[from_ms, offset_min], ...]`, oldest
+ * first; the first offset holds before it too. Dates are stored as the start of
+ * a day where they were picked, so days, weeks and months are cut there, and a
+ * range over a change of the clocks needs both offsets. None: UTC.
+ */
+zone_of :: proc(body: json.Value, allocator := context.temp_allocator) -> []Zone_Step {
+	raw, _ := json_field(body, "zone")
+	list, _ := raw.(json.Array)
+	steps := make([dynamic]Zone_Step, 0, len(list), allocator)
+	for item in list {
+		pair, ok := item.(json.Array)
+		if !ok || len(pair) != 2 do continue
+		from, offset := json_to_plain(pair[0]), json_to_plain(pair[1])
+		if from.kind == .Number && offset.kind == .Number do append(&steps, Zone_Step{from.num, offset.num * 60_000})
+	}
+	return steps[:]
+}
+
+/** What the asker's clock shows at `at`, as if it were UTC. */
+@(private = "file")
+zone_wall :: proc(zone: []Zone_Step, at: f64) -> f64 {
+	if len(zone) == 0 do return at
+	offset := zone[0].offset
+	for step in zone do if step.from <= at do offset = step.offset
+	return at + offset
+}
+
+/** When the asker's clock first shows `wall`; the change itself when the clocks skip it. */
+@(private = "file")
+zone_instant :: proc(zone: []Zone_Step, wall: f64) -> f64 {
+	at := wall
+	for step, i in zone {
+		at = wall - step.offset
+		if i > 0 do at = max(at, step.from)
+		if i + 1 < len(zone) && at >= zone[i + 1].from do continue
+		break
+	}
+	return at
+}
+
+/** The days `option` names, counted from now on the asker's clock (`zone_of`). */
+quick_option_range :: proc(option: string, value: Plain, now_unix_ms: f64, zone: []Zone_Step = nil) -> (Quick_Range, bool) {
+	value := value
+	if option == "exactDate" do value.num = zone_wall(zone, value.num)
+	range, ok := wall_range(option, value, zone_wall(zone, now_unix_ms))
+	if !ok do return {}, false
+	return {zone_instant(zone, range.start), zone_instant(zone, range.end + 1) - 1}, true
+}
+
+@(private = "file")
+wall_range :: proc(option: string, value: Plain, now_wall_ms: f64) -> (Quick_Range, bool) {
+	// Shared native/browser contract: Monday-start weeks.
+	day_start := now_wall_ms - mod_f64(now_wall_ms, DAY_MS)
 	// Week starts Monday: unix epoch (1970-01-01) was a Thursday (weekday 3).
 	days_since_epoch := day_start / DAY_MS
 	weekday := mod_f64(days_since_epoch + 3, 7)
@@ -293,7 +350,7 @@ quick_option_range :: proc(option: string, value: Plain, now_unix_ms: f64) -> (Q
 	return {}, false
 }
 
-/** `length` whole UTC months, `offset` months from the one `day_start` is in; a length of 12 is that calendar year. */
+/** `length` whole months, `offset` months from the one `day_start` is in; a length of 12 is that calendar year. */
 @(private = "file")
 quick_months :: proc(day_start: f64, offset, length: i64) -> Quick_Range {
 	y, m, _ := civil_from_days(i64(day_start / DAY_MS))
@@ -404,15 +461,15 @@ eval_date_window :: proc(v: Plain, condition: string, window: Quick_Range) -> bo
 }
 
 /** One filter (possibly a nested and/or group) against a state. */
-matches_filter :: proc(s: ^Object_State, filter: json.Value, now_ms: f64) -> bool {
+matches_filter :: proc(s: ^Object_State, filter: json.Value, now_ms: f64, zone: []Zone_Step = nil) -> bool {
 	if nested, ok := json_field(filter, "nested"); ok {
 		if arr, aok := nested.(json.Array); aok && len(arr) > 0 {
 			op := json_str(filter, "operator")
 			if op == "or" {
-				for f in arr do if matches_filter(s, f, now_ms) do return true
+				for f in arr do if matches_filter(s, f, now_ms, zone) do return true
 				return false
 			}
-			for f in arr do if !matches_filter(s, f, now_ms) do return false
+			for f in arr do if !matches_filter(s, f, now_ms, zone) do return false
 			return true
 		}
 	}
@@ -433,7 +490,7 @@ matches_filter :: proc(s: ^Object_State, filter: json.Value, now_ms: f64) -> boo
 	fv := json_to_plain(raw_value)
 	quick := json_str(filter, "quickOption")
 	if quick != "" {
-		if window, ok := quick_option_range(quick, fv, now_ms); ok {
+		if window, ok := quick_option_range(quick, fv, now_ms, zone); ok {
 			return eval_date_window(v, condition, window)
 		}
 	}
@@ -519,6 +576,7 @@ run_query :: proc(
 		if arr, aok := f.(json.Array); aok do filters = arr
 	}
 
+	zone := zone_of(body)
 	out := make([dynamic]^Object_State, allocator)
 	loop: for _, s in states {
 		if s.deleted && !include_deleted do continue
@@ -532,9 +590,9 @@ run_query :: proc(
 		// Settings ("Your devices") read them.
 		if type_eq == "" && (s.type_key == VANISH_LOG_TYPE || s.type_key == DIRECTORY_TYPE || s.type_key == DEVICE_TYPE) do continue
 		for f in filters {
-			if !matches_filter(s, f, now_ms) do continue loop
+			if !matches_filter(s, f, now_ms, zone) do continue loop
 		}
-		if extra_filter != nil && !matches_filter(s, extra_filter, now_ms) do continue
+		if extra_filter != nil && !matches_filter(s, extra_filter, now_ms, zone) do continue
 		if text != "" && !text_matches(s, text) do continue
 		append(&out, s)
 	}

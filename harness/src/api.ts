@@ -6,6 +6,7 @@
  */
 
 import { API, apiFetch } from "./local-api-auth";
+import { withZone } from "./zone";
 import type { LiveEvent, LiveSignal } from "./types";
 export { API, apiFetch } from "./local-api-auth";
 
@@ -104,7 +105,7 @@ export async function fetchObject(id: string): Promise<ObjectJSON> {
 }
 
 export async function query(body: Record<string, unknown>): Promise<QueryRow[]> {
-	const res = await apiFetch(`${API}/api/query`, { method: "POST", body: JSON.stringify(body) });
+	const res = await apiFetch(`${API}/api/query`, { method: "POST", body: JSON.stringify(withZone(body)) });
 	if (!res.ok) throw new Error(`query: ${res.status}`);
 	const out = (await res.json()) as { records: QueryRow[] };
 	return out.records;
@@ -137,7 +138,8 @@ export async function servingFor(objectIds: string[]): Promise<Record<string, Se
  * quietly outrun. Agent-facing tools keep their small explicit limits:
  * there the cap is the point.
  */
-export async function queryAll(body: Record<string, unknown>, page = 500): Promise<QueryRow[]> {
+export async function queryAll(asked: Record<string, unknown>, page = 500): Promise<QueryRow[]> {
+	const body = withZone(asked);
 	const fetchPage = async (offset: number): Promise<{ total: number; records: QueryRow[] }> => {
 		const res = await apiFetch(`${API}/api/query`, {
 			method: "POST",
