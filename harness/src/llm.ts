@@ -37,15 +37,21 @@ export const THINKING_BUDGET_TOKENS = 8192;
  * needs. Claude 4.6 and later (and every Claude 5) take only adaptive
  * thinking - `type: "enabled"` is a 400 there - and return thinking text only
  * with `display: "summarized"`; earlier models take manual extended thinking
- * with a budget.
+ * with a budget. From 5.1 on, thinking sent back must follow the very
+ * prompt, tools and messages it was written after, or the request is a 400:
+ * ours change (the prompt is rebuilt each step, old tool output is cut), so
+ * the API is asked to drop such a block instead (`beta`: the header for it).
  */
-export function thinkingConfig(model: string, maxTokens: number): { thinking: Record<string, unknown>; maxTokens: number; manual: boolean } {
+export function thinkingConfig(model: string, maxTokens: number): { thinking: Record<string, unknown>; maxTokens: number; beta?: string } {
 	const version = model.match(/^claude-(?:[a-z]+-)?(\d+)(?:-(\d{1,2}))?(?:-|$)/);
 	const major = version ? Number(version[1]) : 0;
 	const minor = version?.[2] ? Number(version[2]) : 0;
 	const adaptive = major > 4 || (major === 4 && minor >= 6);
-	if (adaptive) return { thinking: { type: "adaptive", display: "summarized" }, maxTokens: maxTokens + THINKING_BUDGET_TOKENS, manual: false };
-	return { thinking: { type: "enabled", budget_tokens: THINKING_BUDGET_TOKENS }, maxTokens: maxTokens + THINKING_BUDGET_TOKENS, manual: true };
+	const room = maxTokens + THINKING_BUDGET_TOKENS;
+	if (!adaptive) return { thinking: { type: "enabled", budget_tokens: THINKING_BUDGET_TOKENS }, maxTokens: room, beta: INTERLEAVED_THINKING_BETA };
+	const thinking = { type: "adaptive", display: "summarized" };
+	if (major < 5 || (major === 5 && minor < 1)) return { thinking, maxTokens: room };
+	return { thinking: { ...thinking, block_binding: { prefix_mismatch_behavior: "drop_block" } }, maxTokens: room, beta: THINKING_BINDING_BETA };
 }
 
 export function isContextOverflowError(err: unknown): boolean {
@@ -55,18 +61,20 @@ export function isContextOverflowError(err: unknown): boolean {
 
 // ── Claude Code OAuth impersonation (glon agent-llm.ts:35-58) ────
 
-/** Must be a current Claude Code release: Anthropic refuses newer models (Opus 5.5 needs 2.1.280+) to older versions on a plan login. */
-const CLAUDE_CODE_VERSION = "2.1.302";
+/** Must be a current Claude Code release: Anthropic refuses newer models (Opus 5.6 needs 2.1.354+) to older versions on a plan login. */
+const CLAUDE_CODE_VERSION = "2.1.358";
 const CLAUDE_CODE_SYSTEM_INSTRUCTION = "You are Claude Code, Anthropic's official CLI for Claude.";
 const CLAUDE_CODE_TOOL_PREFIX = "proxy_";
 /** Interleaved thinking: manual-mode models think between tool calls only with this beta. */
 const INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14";
+/** Lets a request say what happens to thinking whose earlier messages changed (`block_binding`). */
+const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 const CLAUDE_CODE_BETAS = [
 	"claude-code-20250219",
 	"oauth-2025-04-20",
 	INTERLEAVED_THINKING_BETA,
 	"prompt-caching-scope-2026-01-05",
-].join(",");
+];
 const PROVIDER_RETRY_DELAYS_MS = [1_000, 3_000];
 const RETRYABLE_PROVIDER_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
@@ -175,13 +183,13 @@ async function callAnthropic(req: LLMRequest): Promise<LLMResult> {
 	};
 	if (auth.isOAuth) {
 		headers["Authorization"] = `Bearer ${auth.token}`;
-		headers["anthropic-beta"] = CLAUDE_CODE_BETAS;
+		headers["anthropic-beta"] = [...new Set([...CLAUDE_CODE_BETAS, ...(thinking?.beta ? [thinking.beta] : [])])].join(",");
 		headers["User-Agent"] = `claude-cli/${CLAUDE_CODE_VERSION} (external, cli)`;
 		headers["X-App"] = "cli";
 		Object.assign(headers, CLAUDE_CODE_STAINLESS_HEADERS);
 	} else {
 		headers["x-api-key"] = auth.token;
-		if (thinking?.manual) headers["anthropic-beta"] = INTERLEAVED_THINKING_BETA;
+		if (thinking?.beta) headers["anthropic-beta"] = thinking.beta;
 	}
 
 	const res = await fetchWithRetry("https://api.anthropic.com/v1/messages", {

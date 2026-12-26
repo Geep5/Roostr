@@ -72,7 +72,7 @@ test("Finder's Claude call is passed on to Anthropic like the site does: no brow
 	const req = new Request("http://127.0.0.1:5190/api/claude", {
 		method: "POST",
 		headers: { Origin: "http://127.0.0.1:5190", Referer: "http://127.0.0.1:5190/app", Cookie: "a=b", "x-api-key": "sk-test", "anthropic-version": "2023-06-01", "x-roostr-user-agent": "claude-cli/1.0", "anthropic-dangerous-direct-browser-access": "true" },
-		body: JSON.stringify({ model: "claude-opus-5-5" }),
+		body: JSON.stringify({ model: "claude-opus-5-6" }),
 	});
 	const res = await respond(dist, req, upstream);
 	expect(res.status).toBe(200);
@@ -81,7 +81,7 @@ test("Finder's Claude call is passed on to Anthropic like the site does: no brow
 	expect(sent[0].headers.get("x-api-key")).toBe("sk-test");
 	expect(sent[0].headers.get("user-agent")).toBe("claude-cli/1.0");
 	for (const h of ["origin", "referer", "cookie", "x-roostr-user-agent", "anthropic-dangerous-direct-browser-access"]) expect(sent[0].headers.has(h)).toBe(false);
-	expect(sent[0].body).toContain("claude-opus-5-5");
+	expect(sent[0].body).toContain("claude-opus-5-6");
 	// Voice goes to OpenAI; nothing else is passed on.
 	await respond(dist, new Request("http://127.0.0.1:5190/api/openai-live", { method: "POST", body: "v=0" }), upstream);
 	expect(sent[1].url).toBe("https://api.openai.com/v1/live/sessions");

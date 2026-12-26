@@ -5526,7 +5526,7 @@
                           [
                             "text",
                             {
-                              "stringValue": "claude-opus-5-5"
+                              "stringValue": "claude-opus-5-6"
                             }
                           ],
                           [
@@ -14410,7 +14410,7 @@
                           [
                             "text",
                             {
-                              "stringValue": "claude-opus-5-5"
+                              "stringValue": "claude-opus-5-6"
                             }
                           ],
                           [
@@ -19855,7 +19855,7 @@
                           [
                             "text",
                             {
-                              "stringValue": "claude-opus-5-5"
+                              "stringValue": "claude-opus-5-6"
                             }
                           ],
                           [

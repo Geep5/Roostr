@@ -231,7 +231,7 @@ properties you'd click in the UI. There is no setup wizard and no `kind` field.
   (a blank Model is `run failed: No Model set…` on its Error). New agents start
   with `claude-sonnet-4-5`. The options
   are fixed in the engine (`BUNDLED_RELATIONS` in `core/mutate.odin`; every
-  device re-applies them when it seeds a space): `claude-opus-5-5`,
+  device re-applies them when it seeds a space): `claude-opus-5-6`,
   `claude-sonnet-4-5`, `kimi-k3`.
 - **`skills`** (links → `skill` objects): the skills it uses - a property of
   the agent, not of the objects it works on. A skill is instructions the agent
