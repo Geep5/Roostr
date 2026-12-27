@@ -20,8 +20,8 @@ computer serving it to try it), or a **Sign in** / **Switch** button - the ones 
 you first, the one waiting longest first, then the rest by name (attention.js). Sign in
 (or a click on the row) opens that login page: its site's open tab, else a new one. A
 login the site turned down although Chrome holds its session says so - log out on that
-site first if its login page just sends you back. When one starts needing you a chime
-sounds and a Chrome notification says which (click it to sign in) - right away, then
+site first if its login page just sends you back. When one starts needing you a
+silent Chrome notification says which (click it to sign in) - right away, then
 every 10 minutes until you've signed in - and the badge counts them. Roostr's own
 "Logins" query lists every login with its status too.
 
@@ -36,7 +36,7 @@ named, with **Try again**. Once you chose **Use Roostr on this computer** (the p
 line, or the popup when your host computer can't be reached and this computer's Roostr
 answers), the logins come from this computer's Roostr through the native host instead
 (`./glon-odin pass install`, the command shown while it's missing), with **Use my host
-computer** to go back. The badge, chime and notifications follow the same source.
+computer** to go back. The badge and notifications follow the same source.
 
 **Open Roostr** - the popup's header, the icon's right-click menu, or ⌥⇧R - opens the
 side panel on the page's site (sidepanel.js): it asks which space - the space you picked

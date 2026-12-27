@@ -3,7 +3,7 @@
 // the alerts for a login that needs a sign-in. Pure, so bun can test it
 // (harness/src/pass-extension.test.ts); background.js and popup.js apply it.
 
-/** The chime and the notifications come back at most this often while a login still waits. */
+/** The notifications come back at most this often while a login still waits. */
 export const REMIND_EVERY_MS = 10 * 60_000;
 
 /** Whether a login waits on the person: signed out here, or signed in to another account. */
@@ -91,7 +91,7 @@ export function turnedDownNote(login) {
   return `${login.problem} If ${site} doesn't ask you to sign in, log out there first, then sign in again.`;
 }
 
-/** Whether the chime and notifications are due: something waits, and the last reminder is 10 minutes old. */
+/** Whether the notifications are due: something waits, and the last reminder is 10 minutes old. */
 export function remindDue(count, lastAt, now = Date.now()) {
   return count > 0 && now - lastAt >= REMIND_EVERY_MS;
 }

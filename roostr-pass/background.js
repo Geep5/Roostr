@@ -3,9 +3,9 @@
 // signed-in cookie changes (the person just signed in), and whenever where
 // Roostr is changes (the account key, its relays or computer, or the choice
 // of Roostr on this computer). A pass asks the person's host computer over
-// the relay, or this computer's Roostr once the person chose it; the badge,
-// chime and notifications follow whichever answered. While a login waits on
-// the person the badge counts them, a chime sounds and a notification says
+// the relay, or this computer's Roostr once the person chose it; the badge
+// and notifications follow whichever answered. While a login waits on
+// the person the badge counts them and a silent notification says
 // which (again every 10 minutes while any still waits). A click on the
 // toolbar icon always opens the popup (popup.js): every login and what it
 // needs, and Open Roostr. Open Roostr - there, on the icon's right-click menu
@@ -20,16 +20,8 @@ import { adoptTab, controlState, debuggerDetached, ensureLink, idleCheck, linkRe
 
 const ALARM = "roostr-pass";
 
-/** Sound the chime through the offscreen page (made once, kept). */
-async function chime() {
-  if (!(await chrome.offscreen.hasDocument())) {
-    await chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["AUDIO_PLAYBACK"], justification: "A chime when a login needs you to sign in." });
-  }
-  await chrome.runtime.sendMessage({ type: "chime" });
-}
-
 /**
- * Tell the person which logins wait on them: a chime and one notification each when one starts
+ * Tell the person which logins wait on them: one notification each, without a sound, when one starts
  * waiting, then every 10 minutes until none do; a login that no longer waits loses its notice.
  */
 async function remind(waiting) {
@@ -44,10 +36,9 @@ async function remind(waiting) {
   await chrome.storage.session.set({ notified: ids });
   if (!remindDue(waiting.length, remindedAt)) return;
   await chrome.storage.session.set({ remindedAt: Date.now() });
-  await chime().catch((err) => console.warn("Roostr Ext chime:", err));
   for (const login of waiting) {
     const { id, title, message } = notificationFor(login);
-    await chrome.notifications.create(id, { type: "basic", iconUrl: "icons/icon-128.png", title, message, priority: 2 }).catch((err) => console.warn("Roostr Ext notification:", err));
+    await chrome.notifications.create(id, { type: "basic", iconUrl: "icons/icon-128.png", title, message, priority: 2, silent: true }).catch((err) => console.warn("Roostr Ext notification:", err));
   }
 }
 
