@@ -25,8 +25,6 @@ package glon
 import "core:encoding/json"
 import "core:fmt"
 import "core:net"
-import "core:os"
-import "core:path/filepath"
 import "core:strings"
 import "core:sync"
 import "core:time"

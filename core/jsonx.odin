@@ -5,7 +5,6 @@ package core
 
 import "core:encoding/json"
 import "core:encoding/base64"
-import "core:fmt"
 import "core:math"
 import "core:strings"
 

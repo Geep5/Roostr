@@ -665,7 +665,8 @@ database the same way.
   base holds gets the base's `updated_at` and device 0; positions come from
   `pin_key_between` by bisection over each sibling list.
 - **Edits never sent** are kept, and go into the journal as patches of just
-  the entries they last wrote: nothing else of the old store is sent. Sync
+  the entries they last wrote. The rest of the old store is not sent as edits;
+  it is in the packs this computer builds, as any record is. Sync
   catches up with the relay before any of it goes out, so a newer edit made
   elsewhere wins, edits to an object vanished since are dropped, and one
   binned since stays in the bin.

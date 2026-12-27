@@ -3,7 +3,7 @@ package core
 
 // A mutation without `objects` plans over the persistent query cache plus the
 // request's overlay (mutate.odin mutation_states). The cache is process-global,
-// so these scenarios run inside corpus_contract, never on a parallel thread.
+// so these scenarios run inside query_cache_contract, never on a parallel thread.
 
 import "core:encoding/hex"
 import "core:encoding/json"

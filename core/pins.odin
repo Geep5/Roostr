@@ -47,11 +47,6 @@ pin_key_between :: proc(a: string, b: string, has_b: bool, allocator := context.
 	return strings.concatenate({digits[lo:lo + 1], rest}, allocator)
 }
 
-Pin_Entry :: struct {
-	id:  string,
-	key: string,
-}
-
 /**
  * Pinned objects per space, in sidebar order. An object with no space
  * belongs to `default_space` (the oldest), as everywhere else.
@@ -101,24 +96,6 @@ pins_last_key :: proc(states: map[string]^Object_State, space: string, default_s
 		if owner == space && key > last do last = key
 	}
 	return last
-}
-
-/** The lowest position in a space, and whether any object there is pinned. */
-pins_first_key :: proc(states: map[string]^Object_State, space: string, default_space: string) -> (string, bool) {
-	first := ""
-	found := false
-	for _, s in states {
-		if s == nil || s.deleted do continue
-		key := field_string(s.fields, PIN_KEY)
-		if key == "" do continue
-		owner := field_string(s.fields, "channel")
-		if owner == "" do owner = default_space
-		if owner == space && (!found || key < first) {
-			first = key
-			found = true
-		}
-	}
-	return first, found
 }
 
 /** The oldest live space: owner of objects with no space. */

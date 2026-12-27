@@ -8,7 +8,6 @@ package glon
 // Runs inside store_durability_contract: the store is one global.
 
 import "core:encoding/json"
-import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"

@@ -22,7 +22,6 @@ package core
 // written before this file have no `data` on that root; it decodes as kind
 // Human, which is what it always was.
 
-import "core:slice"
 import "core:strings"
 
 Conversation_Kind :: enum i64 {
@@ -106,11 +105,6 @@ conversation_root_id :: proc(mid: string, allocator := context.allocator) -> str
 	return strings.concatenate({"__thread__", mid}, allocator)
 }
 
-is_conversation_root :: proc(block_id: string) -> bool {
-	if block_id == DISCUSSION_ID do return true
-	return strings.has_prefix(block_id, "__thread__")
-}
-
 /** Every conversation in an object, oldest root first. The legacy human
  *  thread is reported even when its root carries no `data`, because an
  *  un-typed "__discussion__" has always been the human chat. */
@@ -156,12 +150,6 @@ conversation_message_count :: proc(st: ^Object_State, root_id: string) -> int {
 	count := 0
 	for id in children do if !(id in reactions) do count += 1
 	return count
-}
-
-conversations_equal :: proc(a, b: Conversation) -> bool {
-	left := encode_conversation(a, context.temp_allocator)
-	right := encode_conversation(b, context.temp_allocator)
-	return slice.equal(left, right)
 }
 
 // ── Lookups used by the mutation planner ─────────────────────────────

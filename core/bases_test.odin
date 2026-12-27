@@ -6,27 +6,15 @@ import "core:encoding/base64"
 import "core:encoding/json"
 import "core:fmt"
 import "core:slice"
-import "core:strings"
 import "core:testing"
 
-// docs/state-sync.md, rule by rule. Changes are built as content-addressed
-// protobuf changes exactly like any writer's; bases come from the planner.
+// Reading a store from before records: which held changes replay on the
+// current base, and the rebase of this device's own. Changes are built as
+// content-addressed protobuf changes exactly like that store's; `fold` makes
+// a base as its compaction did.
 
 @(private = "file")
 OBJ :: "obj-1"
-@(private = "file")
-PK :: "abababababababababababababababababababababababababababababababab"
-@(private = "file")
-OTHER :: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
-@(private = "file")
-SECRET :: "0101010101010101010101010101010101010101010101010101010101010101"
-@(private = "file")
-CONV :: "0202020202020202020202020202020202020202020202020202020202020202"
-@(private = "file")
-SPACE_KEY :: "0303030303030303030303030303030303030303030303030303030303030303"
-@(private = "file")
-HOUR :: 60 * 60 * 1000
-
 @(private = "file")
 mk :: proc(parents: []Change, ts: i64, ops: ..Operation) -> Change {
 	c := Change{object_id = OBJ, timestamp = ts, author = "t"}
@@ -70,12 +58,29 @@ owned :: proc(cs: ..Change) -> map[string]bool {
 
 @(private = "file")
 fold :: proc(t: ^testing.T, bases: []Checkpoint, deltas: []Delta, now: i64) -> Checkpoint {
-	plan, ok := base_compact_plan(bases, deltas, nil, nil, now, true, context.temp_allocator)
-	testing.expect(t, ok && plan.compact, "forced compaction builds a base")
-	// What a receiver decodes is what the planner built.
-	decoded, dok := decode_checkpoint(plan.bytes, context.temp_allocator)
-	testing.expect(t, dok && decoded.base_hash == plan.base.base_hash, "decoded base keeps its hash")
+	cls := base_classify(bases, deltas, nil, nil, context.temp_allocator)
+	live := deltas_of(deltas, cls, .Live, context.temp_allocator)
+	state, _, ok := base_replay(bases, deltas)
+	testing.expect(t, ok, "folds")
+	cp := checkpoint_build(&state, live, now, context.temp_allocator)
+	cp.epoch = 1
+	if cls.current >= 0 {
+		cp.epoch = bases[cls.current].epoch + 1
+		cp.prev_base = slice.clone(bases[cls.current].base_hash[:], context.temp_allocator)
+	}
+	decoded, dok := decode_checkpoint(encode_checkpoint(cp, context.temp_allocator), context.temp_allocator)
+	testing.expect(t, dok, "the base decodes")
 	return decoded
+}
+
+/** What the device shows: the current base and its live changes, or every change with no base. */
+@(private = "file")
+base_replay :: proc(bases: []Checkpoint, deltas: []Delta) -> (state: Object_State, has: bool, ok: bool) {
+	cls := base_classify(bases, deltas, nil, nil, context.temp_allocator)
+	live := deltas_of(deltas, cls, .Live, context.temp_allocator)
+	if cls.current >= 0 do state, ok = state_from_base(&bases[cls.current], live, context.temp_allocator)
+	else do state, ok = compute_state(live, context.temp_allocator)
+	return state, true, ok
 }
 
 @(private = "file")
@@ -86,7 +91,7 @@ class_of :: proc(cls: Classification, deltas: []Delta, c: Change) -> Delta_Class
 
 @(private = "file")
 render :: proc(t: ^testing.T, bases: []Checkpoint, deltas: []Delta) -> string {
-	state, has, ok := base_replay(bases, deltas, nil, nil, context.temp_allocator)
+	state, has, ok := base_replay(bases, deltas)
 	testing.expect(t, has && ok, "replay from base")
 	return string(object_to_json(&state, context.temp_allocator))
 }
@@ -269,7 +274,7 @@ rebase_is_deterministic :: proc(t: ^testing.T) {
 	cls = base_classify({b1, b2}, after, nil, nil)
 	testing.expect_value(t, class_of(cls, after, r1), Delta_Class.Live)
 	testing.expect_value(t, class_of(cls, after, r2), Delta_Class.Live)
-	state, _, _ := base_replay({b1, b2}, after, nil, nil)
+	state, _, _ := base_replay({b1, b2}, after)
 	testing.expect_value(t, field(state, "late"), "1")
 	testing.expect_value(t, field(state, "later"), "1")
 	testing.expect_value(t, field(state, "x"), "1")
@@ -299,7 +304,7 @@ late_orphan_converges_two_devices :: proc(t: ^testing.T) {
 	sa := render(t, {b1, b2}, final_a)
 	sc := render(t, {b2, b1}, final_c)
 	testing.expect_value(t, sa, sc)
-	state, _, _ := base_replay({b1, b2}, final_a, nil, nil)
+	state, _, _ := base_replay({b1, b2}, final_a)
 	testing.expect_value(t, field(state, "note"), "offline edit")
 	testing.expect_value(t, field(state, "title"), "C")
 }
@@ -336,7 +341,7 @@ rebased_copy_of_a_folded_edit_is_not_rebased_again :: proc(t: ^testing.T) {
 	testing.expect_value(t, class_of(cls, after, rb[0].change), Delta_Class.Covered)
 	testing.expect_value(t, class_of(cls, after, late), Delta_Class.Covered)
 	testing.expect_value(t, len(base_rebase(&b3, after, cls, nil)), 0)
-	state, _, _ := base_replay({b1, b2, b3}, after, nil, nil)
+	state, _, _ := base_replay({b1, b2, b3}, after)
 	testing.expect_value(t, field(state, "note"), "offline edit")
 }
 
@@ -492,7 +497,7 @@ concurrent_compaction_converges :: proc(t: ^testing.T) {
 	all := make([dynamic]Delta)
 	append(&all, ..deltas)
 	for r in rebased do append(&all, on(r.change, winner))
-	state, _, ok := base_replay({b1, winner, loser}, all[:], nil, nil)
+	state, _, ok := base_replay({b1, winner, loser}, all[:])
 	testing.expect(t, ok)
 	testing.expect_value(t, field(state, "body"), "folded by the loser only")
 	testing.expect_value(t, field(state, "title"), "D")
@@ -513,76 +518,12 @@ rebased_block_add_with_missing_target_appends :: proc(t: ^testing.T) {
 	cls := base_classify({b1, b2}, deltas, nil, owned(orphan))
 	rebased := base_rebase(&b2, deltas, cls, nil)
 	testing.expect_value(t, len(rebased), 1)
-	state, _, ok := base_replay({b1, b2}, {on(gone, b1), on(orphan, b1), on(rebased[0].change, b2)}, nil, nil)
+	state, _, ok := base_replay({b1, b2}, {on(gone, b1), on(orphan, b1), on(rebased[0].change, b2)})
 	testing.expect(t, ok)
 	ids := make([dynamic]string)
 	for b in state.blocks do append(&ids, b.id)
 	testing.expect(t, slice.equal(ids[:], []string{"a", "n"}), fmt.tprint("target gone: the block appends, got", ids))
 }
-
-@(test)
-compaction_planner_thresholds :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	c1, c2, c3 := history()
-	now: i64 = 100 * HOUR
-	// Epoch 1 folds every held change; a young object waits.
-	young := []Delta{pre(mk(nil, now - 1000, create()))}
-	plan, ok := base_compact_plan(nil, young, nil, nil, now, false)
-	testing.expect(t, ok && !plan.compact, "young object with one delta waits")
-	plan, ok = base_compact_plan(nil, {pre(c1), pre(c2), pre(c3)}, nil, nil, now, false)
-	testing.expect(t, ok && plan.compact && plan.reason == "age", "pre-migration history is old: epoch 1 is due")
-	testing.expect_value(t, plan.base.epoch, 1)
-	testing.expect_value(t, len(plan.base.covered_ids), 3)
-	testing.expect_value(t, len(plan.base.prev_base), 0)
-	testing.expect(t, len(plan.base.head_ids) == 1 && string(plan.base.head_ids[0]) == string(c3.id), "heads of the folded history")
-	b1 := plan.base
-
-	chain := make([dynamic]Delta)
-	parent := c3
-	for i in 0 ..< COMPACT_MIN_DELTAS {
-		c := mk({parent}, now - 1000 + i64(i), set("n", fmt.tprint(i)))
-		append(&chain, on(c, b1))
-		parent = c
-	}
-	plan, _ = base_compact_plan({b1}, chain[:COMPACT_MIN_DELTAS - 1], nil, nil, now, false)
-	testing.expect(t, !plan.compact && plan.live == COMPACT_MIN_DELTAS - 1, "19 small young deltas wait")
-	plan, _ = base_compact_plan({b1}, chain[:], nil, nil, now, false)
-	testing.expect(t, plan.compact && plan.reason == "deltas", "20 deltas compact")
-	testing.expect_value(t, plan.base.epoch, 2)
-	testing.expect(t, string(plan.base.prev_base) == string(b1.base_hash[:]), "prev_base = current base")
-	testing.expect_value(t, len(plan.base.covered_ids), COMPACT_MIN_DELTAS)
-	testing.expect(t, string(plan.base.head_ids[0]) == string(parent.id), "heads of the live deltas")
-	testing.expect_value(t, field(Object_State{fields = plan.base.state.fields}, "n"), "19")
-
-	big := mk({c3}, now - 1000, set("body", strings.repeat("x", COMPACT_MIN_BYTES)))
-	plan, _ = base_compact_plan({b1}, {on(big, b1)}, nil, nil, now, false)
-	testing.expect(t, plan.compact && plan.reason == "bytes", "48 KiB of deltas compact")
-	old := mk({c3}, now - COMPACT_MAX_AGE_MS - 1, set("n", "old"))
-	plan, _ = base_compact_plan({b1}, {on(old, b1)}, nil, nil, now, false)
-	testing.expect(t, plan.compact && plan.reason == "age", "a delta older than 24 h compacts")
-	plan, _ = base_compact_plan({b1}, {on(chain[0].change, b1)}, nil, nil, now, true)
-	testing.expect(t, plan.compact && plan.reason == "forced", "force")
-	plan, _ = base_compact_plan({b1}, nil, nil, nil, now, true)
-	testing.expect(t, !plan.compact, "nothing live: nothing to fold")
-
-	// Orphans are reported, never folded.
-	orphan := mk({c2}, now - 10, set("o", "1"))
-	b2 := fold(t, {b1}, {chain[0]}, now)
-	plan, _ = base_compact_plan({b1, b2}, {chain[0], on(orphan, b1)}, nil, nil, now, true)
-	testing.expect(t, plan.orphans == 1 && plan.live == 0 && !plan.compact, "orphans are left for rebase")
-
-	// Epoch 1 over a legacy checkpoint folds what the checkpoint covered too.
-	prefix, _ := compute_state({c1, c2})
-	legacy := checkpoint_build(&prefix, {c1, c2}, 1)
-	plan, ok = base_compact_plan(nil, {pre(c3)}, nil, &legacy, now, true)
-	testing.expect(t, ok && plan.compact, "epoch 1 from a legacy checkpoint")
-	testing.expect_value(t, len(plan.base.covered_ids), 3)
-	full, _ := compute_state({c1, c2, c3})
-	from_base := render(t, {plan.base}, nil)
-	testing.expect_value(t, from_base, string(object_to_json(&full)))
-}
-
-// ── Wire and dispatch ────────────────────────────────────────────────
 
 @(private = "file")
 call :: proc(t: ^testing.T, action: string, fields: map[string]json.Value) -> json.Value {
@@ -592,326 +533,6 @@ call :: proc(t: ^testing.T, action: string, fields: map[string]json.Value) -> js
 	result, err := sync_dispatch(json.Object(payload))
 	testing.expectf(t, err == "", "%s: %s", action, err)
 	return result
-}
-
-@(private = "file")
-event_of :: proc(part: json.Value, kind: i64, created_at: i64) -> json.Value {
-	event := jobj()
-	event["pubkey"] = json.String(PK)
-	event["created_at"] = json.Integer(created_at)
-	event["kind"] = json.Integer(kind)
-	event["tags"], _ = json_field(part, "tags")
-	event["content"] = json.String(json_str(part, "content"))
-	return json.Object(event)
-}
-
-@(private = "file")
-tag_value :: proc(event: json.Value, name: string) -> (string, int) {
-	count := 0
-	value := ""
-	for item in json_array(event, "tags") {
-		arr := item.(json.Array)
-		if tag_string(arr, 0) == name {
-			if count == 0 do value = tag_string(arr, 1)
-			count += 1
-		}
-	}
-	return value, count
-}
-
-// Runs inside sync_session_contract: the receive session is process-global.
-state_sync_base_wire_scenario :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	c1 := mk(nil, 1000, create(), set("body", strings.repeat("y", 70_000)))
-	big := fold(t, nil, {pre(c1)}, 5000)
-	bytes := encode_checkpoint(big)
-	text := base64.encode(bytes)
-	testing.expect(t, len(text) > WIRE_CHUNK_CHARS, "fixture exceeds one part")
-
-	seal := jobj()
-	seal["base"] = json.String(text)
-	seal["conversationKey"] = json.String(CONV)
-	seal["secret"] = json.String(SECRET)
-	sealed := call(t, "seal_base", seal)
-	event, _ := json_field(sealed, "event")
-	parts := json_array(sealed, "parts")
-	testing.expect_value(t, json_str(sealed, "hash"), hex_id(big.base_hash[:]))
-	testing.expect_value(t, len(parts), 2)
-	kind, _ := json_int(event, "kind")
-	testing.expect_value(t, kind, SYNC_BASE_KIND)
-	secret, _ := hex_bytes(SECRET)
-	d, _ := tag_value(event, "d")
-	testing.expect_value(t, d, wire_blind(secret, "base:" + OBJ))
-	h, _ := tag_value(event, "h")
-	testing.expect_value(t, h, wire_blind(secret, OBJ))
-	epoch, _ := tag_value(event, "epoch")
-	testing.expect_value(t, epoch, "1")
-	gid, _ := tag_value(event, "c")
-	testing.expect_value(t, gid, json_str(sealed, "gid"))
-	part_kind, _ := json_int(parts[0], "kind")
-	testing.expect_value(t, part_kind, SYNC_BASE_PART_KIND)
-	part_gid, _ := tag_value(parts[0], "c")
-	testing.expect_value(t, part_gid, gid)
-	_, part_d := tag_value(parts[0], "d")
-	testing.expect_value(t, part_d, 0)
-
-	session := jobj()
-	session["pk"] = json.String(PK)
-	session["conversationKey"] = json.String(CONV)
-	session["secret"] = json.String(SECRET)
-	call(t, "session", session)
-	defer sync_session_close()
-	ingest := proc(t: ^testing.T, event: json.Value) -> json.Value {
-		fields := jobj()
-		fields["event"] = event
-		fields["nowMs"] = json.Integer(1)
-		return call(t, "ingest", fields)
-	}
-	// Parts are published first (in any order); the base completes the group.
-	for i := len(parts) - 1; i >= 0; i -= 1 {
-		early := ingest(t, event_of(parts[i], SYNC_BASE_PART_KIND, 50 + i64(i)))
-		_, has_early := json_field(early, "item")
-		testing.expect(t, !has_early, "a lone part is not an item")
-	}
-	done := ingest(t, event_of(event, SYNC_BASE_KIND, 60))
-	item, has_item := json_field(done, "item")
-	testing.expect(t, has_item, "the base reassembles")
-	summary, _ := json_field(item, "base")
-	testing.expect_value(t, json_str(summary, "hash"), hex_id(big.base_hash[:]))
-	got_epoch, _ := json_int(summary, "epoch")
-	testing.expect_value(t, got_epoch, 1)
-	testing.expect_value(t, json_str(item, "bytes"), text)
-	testing.expect(t, sync_key_is_checkpoint(json_str(item, "chunkKey")), "base groups retire like checkpoint groups")
-
-	// A small base is one addressable event; a 1080 without c is dropped.
-	small := fold(t, nil, {pre(mk(nil, 1000, create()))}, 6000)
-	seal["base"] = json.String(base64.encode(encode_checkpoint(small)))
-	single := call(t, "seal_base", seal)
-	testing.expect_value(t, len(json_array(single, "parts")), 0)
-	single_event, _ := json_field(single, "event")
-	_, chunked := tag_value(single_event, "c")
-	testing.expect_value(t, chunked, 0)
-	one := ingest(t, event_of(single_event, SYNC_BASE_KIND, 60))
-	one_item, one_ok := json_field(one, "item")
-	one_summary, _ := json_field(one_item, "base")
-	testing.expect(t, one_ok && json_str(one_summary, "hash") == hex_id(small.base_hash[:]), "single-part base ingests")
-	stray := ingest(t, event_of(single_event, SYNC_BASE_PART_KIND, 61))
-	_, stray_item := json_field(stray, "item")
-	testing.expect(t, !stray_item, "a 1080 without a chunk tag is not a base")
-
-	// A delta sealed on a base carries ["b", hash] and ingests with it.
-	delta := mk(nil, 7000, create())
-	seal_delta := jobj()
-	seal_delta["action"] = json.String("seal")
-	seal_delta["change"] = json.String(base64.encode(encode_change(delta)))
-	seal_delta["objectId"] = json.String(OBJ)
-	seal_delta["conversationKey"] = json.String(CONV)
-	seal_delta["secret"] = json.String(SECRET)
-	seal_delta["base"] = json.String(hex_id(small.base_hash[:]))
-	delta_sealed, derr := wire_dispatch(json.Object(seal_delta))
-	testing.expect(t, derr == "", derr)
-	delta_part := json_array(delta_sealed, "parts")[0]
-	b, _ := tag_value(delta_part, "b")
-	testing.expect_value(t, b, hex_id(small.base_hash[:]))
-	got := ingest(t, event_of(delta_part, SYNC_CHANGE_KIND, 70))
-	got_item, _ := json_field(got, "item")
-	testing.expect_value(t, json_str(got_item, "b"), hex_id(small.base_hash[:]))
-
-	// The outbox seals a queued delta with its base.
-	pending := jobj()
-	pending["key"] = json.String("k1")
-	pending["objectId"] = json.String(OBJ)
-	pending["changeId"] = json.String(hex_id(delta.id))
-	pending["bytes"] = json.String(base64.encode(encode_change(delta)))
-	pending["base"] = json.String(hex_id(small.base_hash[:]))
-	call(t, "outbox_enqueue", map[string]json.Value{"pending" = json.Object(pending)})
-	next := call(t, "outbox_next", map[string]json.Value{"nowMs" = json.Integer(1)})
-	queued, _ := json_field(next, "item")
-	sealed_item, _ := json_field(queued, "sealed")
-	queued_b, _ := tag_value(json_array(sealed_item, "parts")[0], "b")
-	testing.expect_value(t, queued_b, hex_id(small.base_hash[:]))
-}
-
-// Runs inside sync_session_contract. docs/state-sync.md "Oversized bases".
-state_sync_pointer_base_scenario :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	c1 := mk(nil, 1000, create(), set("body", strings.repeat("y", 2_000_000)))
-	big := fold(t, nil, {pre(c1)}, 5000)
-	text := base64.encode(encode_checkpoint(big))
-	testing.expect(t, len(text) > WIRE_CHUNK_CHARS * WIRE_MAX_CHUNKS, "fixture exceeds the chunk limit")
-	hash := hex_id(big.base_hash[:])
-
-	// Too big for parts and no blob yet: the key to encrypt the blob with.
-	seal := jobj()
-	seal["base"] = json.String(text)
-	seal["conversationKey"] = json.String(CONV)
-	seal["secret"] = json.String(SECRET)
-	first := call(t, "seal_base", seal)
-	needs, _ := json_bool(first, "needsBlob")
-	testing.expect(t, needs, "an oversized base asks for a blob")
-	_, has_event := json_field(first, "event")
-	testing.expect(t, !has_event, "no inline event for an oversized base")
-	blob_key := json_str(first, "blobKey")
-	testing.expect(t, is_hex_pubkey(blob_key), "blob key is 32 bytes hex")
-	testing.expect_value(t, json_str(call(t, "seal_base", seal), "blobKey"), blob_key)
-	testing.expect_value(t, json_str(first, "hash"), hash)
-
-	// With the uploaded blob: a pointer 31078, no parts.
-	sha := strings.repeat("ab", 32)
-	blob := jobj()
-	blob["sha256"] = json.String(sha)
-	blob["size"] = json.Integer(1_500_016)
-	url := strings.concatenate({"https://blossom.example/", sha})
-	blob["url"] = json.String(url)
-	seal["blob"] = json.Object(blob)
-	sealed := call(t, "seal_base", seal)
-	testing.expect_value(t, len(json_array(sealed, "parts")), 0)
-	sealed_blob, _ := json_field(sealed, "blob")
-	testing.expect_value(t, json_str(sealed_blob, "key"), blob_key)
-	event, _ := json_field(sealed, "event")
-	kind, _ := json_int(event, "kind")
-	testing.expect_value(t, kind, SYNC_BASE_KIND)
-	secret, _ := hex_bytes(SECRET)
-	d, _ := tag_value(event, "d")
-	testing.expect_value(t, d, wire_blind(secret, "base:" + OBJ))
-	epoch, _ := tag_value(event, "epoch")
-	testing.expect_value(t, epoch, "1")
-	_, chunked := tag_value(event, "c")
-	testing.expect_value(t, chunked, 0)
-	tag_sha, tags := tag_value(event, "blob")
-	testing.expect(t, tags == 1 && tag_sha == sha, "one blob tag naming the blob")
-	conv, _ := hex_bytes(CONV)
-	plain, dok := nip44_decrypt(json_str(event, "content"), conv)
-	testing.expect(t, dok && !wire_part_ok(plain), "the pointer is not a base64 part: old readers drop it")
-	pointer, pok := json.parse(transmute([]byte)plain, parse_integers = true)
-	testing.expect(t, pok == nil && json_str(pointer, "hash") == hash && json_str(pointer, "key") == blob_key, "pointer names base and key")
-
-	session := jobj()
-	session["pk"] = json.String(PK)
-	session["conversationKey"] = json.String(CONV)
-	session["secret"] = json.String(SECRET)
-	call(t, "session", session)
-	defer sync_session_close()
-	ingest := proc(t: ^testing.T, event: json.Value) -> json.Value {
-		fields := jobj()
-		fields["event"] = event
-		fields["nowMs"] = json.Integer(1)
-		return call(t, "ingest", fields)
-	}
-	got := ingest(t, event_of(event, SYNC_BASE_KIND, 80))
-	item, has_item := json_field(got, "item")
-	testing.expect(t, has_item, "a pointer base is an item")
-	_, has_base := json_field(item, "base")
-	testing.expect(t, !has_base && json_str(item, "bytes") == "", "the base itself comes from the blob")
-	item_blob, _ := json_field(item, "blob")
-	size, _ := json_int(item_blob, "size")
-	testing.expect(t, json_str(item_blob, "hash") == hash && json_str(item_blob, "sha256") == sha && size == 1_500_016, "blob named")
-	testing.expect_value(t, json_str(item_blob, "key"), blob_key)
-	testing.expect_value(t, json_str(item_blob, "url"), url)
-	cursor, _ := json_int(got, "cursor")
-	testing.expect_value(t, cursor, 80)
-
-	// The decrypted blob opens exactly like an inline base.
-	open := jobj()
-	open["hash"] = json.String(hash)
-	open["bytes"] = json.String(text)
-	opened := call(t, "base_open_blob", open)
-	summary, _ := json_field(opened, "base")
-	testing.expect_value(t, json_str(summary, "hash"), hash)
-	testing.expect_value(t, json_str(opened, "bytes"), text)
-	small := fold(t, nil, {pre(mk(nil, 1000, create()))}, 6000)
-	open["bytes"] = json.String(base64.encode(encode_checkpoint(small)))
-	open["action"] = json.String("base_open_blob")
-	_, mismatch := sync_dispatch(json.Object(open))
-	testing.expect_value(t, mismatch, "base blob does not match its pointer")
-
-	// A blob tag naming other bytes than the pointer: not an item.
-	forged := event_of(event, SYNC_BASE_KIND, 81).(json.Object)
-	forged_tags := make([dynamic]json.Value)
-	for entry in json_array(event, "tags") {
-		arr := entry.(json.Array)
-		append(&forged_tags, tag_string(arr, 0) == "blob" ? tag("blob", strings.repeat("cd", 32), "1500016") : entry)
-	}
-	forged["tags"] = json.Array(forged_tags)
-	refused := ingest(t, json.Object(forged))
-	_, forged_item := json_field(refused, "item")
-	failed, _ := json_bool(refused, "decodeFailure")
-	testing.expect(t, !forged_item && failed, "a pointer must match its blob tag")
-	// Without the blob tag (how a reader that predates pointers sees it): dropped.
-	untagged := event_of(event, SYNC_BASE_KIND, 82).(json.Object)
-	plain_tags := make([dynamic]json.Value)
-	for entry in json_array(event, "tags") do if tag_string(entry.(json.Array), 0) != "blob" do append(&plain_tags, entry)
-	untagged["tags"] = json.Array(plain_tags)
-	dropped := ingest(t, json.Object(untagged))
-	_, untagged_item := json_field(dropped, "item")
-	testing.expect(t, !untagged_item, "a pointer is never read as base64")
-
-	// A bad blob description is refused at seal time.
-	blob["sha256"] = json.String("AB")
-	seal["action"] = json.String("seal_base")
-	_, bad := sync_dispatch(json.Object(seal))
-	testing.expect_value(t, bad, "blob sha256 must be 64-char lowercase hex")
-}
-
-@(test)
-seal_base_shared_space_tags :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	c1 := mk(nil, 1000, create())
-	base := fold(t, nil, {pre(c1)}, 5000)
-	seal := jobj()
-	seal["base"] = json.String(base64.encode(encode_checkpoint(base)))
-	seal["conversationKey"] = json.String(SPACE_KEY)
-	space := jobj()
-	space["keyHex"] = json.String(SPACE_KEY)
-	space["spaceId"] = json.String("space-1")
-	space["owner"] = json.String(OTHER)
-	seal["space"] = json.Object(space)
-	sealed := call(t, "seal_base", seal)
-	event, _ := json_field(sealed, "event")
-	d, _ := tag_value(event, "d")
-	testing.expect_value(t, d, wire_blind(transmute([]byte)string(SPACE_KEY), "base:" + OBJ))
-	_, hs := tag_value(event, "h")
-	testing.expect_value(t, hs, 2)
-	owner, _ := tag_value(event, "owner")
-	testing.expect_value(t, owner, OTHER)
-}
-
-@(test)
-authorize_base_owner_only :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	c1 := mk(nil, 1000, create(), Operation{kind = .Field_Set, key = "channel", value = string_value("space-1")})
-	base := fold(t, nil, {pre(c1)}, 5000)
-	request :: proc(t: ^testing.T, bytes: []byte, signer: string) -> json.Value {
-		fields := jobj()
-		fields["base"] = json.String(base64.encode(bytes))
-		prov := jobj()
-		prov["spaceId"] = json.String("space-1")
-		prov["keyId"] = json.Integer(1)
-		prov["signer"] = json.String(signer)
-		fields["provenance"] = json.Object(prov)
-		space := jobj()
-		space["spaceId"] = json.String("space-1")
-		space["keyId"] = json.Integer(1)
-		space["owner"] = json.String(PK)
-		fields["space"] = json.Object(space)
-		return call(t, "authorizeBase", fields)
-	}
-	bytes := encode_checkpoint(base)
-	ok, _ := json_bool(request(t, bytes, PK), "ok")
-	testing.expect(t, ok, "the owner may publish a base")
-	denied := request(t, bytes, OTHER)
-	refused, _ := json_bool(denied, "ok")
-	testing.expect(t, !refused, "a member may not")
-	testing.expect_value(t, json_str(denied, "reason"), "only the space owner may publish bases")
-
-	legacy := base
-	legacy.epoch = 0
-	legacy.prev_base = nil
-	payload := jobj()
-	payload["action"] = json.String("authorizeBase")
-	payload["base"] = json.String(base64.encode(encode_checkpoint(legacy)))
-	_, err := sync_dispatch(json.Object(payload))
-	testing.expect_value(t, err, "a base has epoch >= 1")
 }
 
 @(private = "file")
@@ -933,7 +554,7 @@ bases_json :: proc(bases: []Checkpoint) -> json.Value {
 }
 
 @(test)
-state_sync_dispatch_json :: proc(t: ^testing.T) {
+base_dispatch_json :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	c1, c2, c3 := history()
 	b1 := fold(t, nil, {pre(c1), pre(c2), pre(c3)}, 10_000)
@@ -945,11 +566,6 @@ state_sync_dispatch_json :: proc(t: ^testing.T) {
 	fields := jobj()
 	fields["bases"] = bases_json({b1, b2})
 	fields["changes"] = changes_json(deltas)
-
-	current := call(t, "base_current", fields)
-	index, _ := json_int(current, "index")
-	testing.expect_value(t, index, 1)
-	testing.expect_value(t, json_str(current, "hash"), hex_id(b2.base_hash[:]))
 
 	cls := call(t, "classify", fields)
 	list :: proc(v: json.Value, key: string) -> []string {
@@ -979,38 +595,8 @@ state_sync_dispatch_json :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(marshal(first)), string(marshal(second)))
 	testing.expect_value(t, json_str(first, "base"), hex_id(b2.base_hash[:]))
 	rebased := json_array(first, "changes")[0]
-	verify := jobj()
-	verify["bytes"] = json.String(json_str(rebased, "bytes"))
-	verified, verr := wire_verify(json.Object(verify))
-	testing.expect(t, verr == "", "rebased bytes carry their content address")
-	testing.expect_value(t, json_str(verified, "id"), json_str(rebased, "id"))
-
-	state := call(t, "replay_from_base", fields)
-	want, _, _ := base_replay({b1, b2}, deltas, nil, nil)
-	expected := object_to_json_value(&want).(json.Object)
-	slice.sort(want.heads[:])
-	heads := make([dynamic]json.Value)
-	for head in want.heads do append(&heads, json.String(head))
-	expected["heads"] = json.Array(heads)
-	testing.expect(t, len(heads) > 0, "replay_from_base reports the heads it replayed to")
-	testing.expect_value(t, string(marshal(state)), string(marshal(expected)))
-
-	fields["nowMs"] = json.Integer(30_000)
-	fields["force"] = json.Boolean(true)
-	plan := call(t, "compact_plan", fields)
-	compact, _ := json_bool(plan, "compact")
-	epoch, _ := json_int(plan, "epoch")
-	testing.expect(t, compact && epoch == 3, "compact_plan builds epoch 3")
-	testing.expect(t, slice.equal(list(plan, "folded"), []string{hex_id(live.id)}), "folds the live deltas only")
-	orphans, _ := json_int(plan, "orphans")
-	testing.expect_value(t, orphans, 1)
-	decoded := call(t, "base_decode", map[string]json.Value{"base" = json.String(json_str(plan, "base"))})
-	testing.expect_value(t, json_str(decoded, "hash"), json_str(plan, "hash"))
-	testing.expect_value(t, json_str(decoded, "prevBase"), hex_id(b2.base_hash[:]))
-
-	empty := call(t, "replay_from_base", map[string]json.Value{})
-	testing.expect(t, empty == nil, "nothing held: null")
-	none := call(t, "base_current", map[string]json.Value{})
-	_, is_null := none.(json.Null)
-	testing.expect(t, is_null, "no base: null")
+	bytes, _ := bytes_from_base64(json_str(rebased, "bytes"), context.temp_allocator)
+	change, ok := decode_change(bytes, context.temp_allocator)
+	digest := sha256(encode_change(change, true, context.temp_allocator))
+	testing.expect(t, ok && hex_id(digest[:]) == json_str(rebased, "id"), "rebased bytes carry their content address")
 }

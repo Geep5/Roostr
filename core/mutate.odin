@@ -2165,13 +2165,15 @@ append_cell_ops :: proc(ops: ^[dynamic]Operation, row_id: string, col_ids: []str
 }
 
 /**
- * One relay part holds WIRE_CHUNK_CHARS of base64, so a Change that must
+ * One relay part holds RELAY_PART_CHARS of base64, so a Change that must
  * travel as a single event encodes to at most 3/4 of that. The host adds
  * the content address and parent ids after planning; MUTATION_HOST_HEADROOM
  * keeps room for them (34 bytes each, a handful of heads).
  */
 MUTATION_HOST_HEADROOM :: 512
-MUTATION_CHANGE_MAX_BYTES :: WIRE_CHUNK_CHARS / 4 * 3 - MUTATION_HOST_HEADROOM
+/** Characters of base64 one relay event carries (harness recordsync.ts CHUNK_CHARS). */
+RELAY_PART_CHARS :: 40_000
+MUTATION_CHANGE_MAX_BYTES :: RELAY_PART_CHARS / 4 * 3 - MUTATION_HOST_HEADROOM
 
 /** Error when `change` would not fit one relay part; "" when it does. */
 mutation_size_guard :: proc(change: Change) -> string {
@@ -2296,7 +2298,7 @@ oldest_channel_id :: proc(states: map[string]^Object_State) -> string {
  *
  * `objects` present: the caller's complete snapshot, authoritative (native
  * harnesses and fixtures). Otherwise the persistent query cache - kept
- * complete by the host's corpus pushes and query upserts - under an optional
+ * complete by the host's query upserts - under an optional
  * `overlay` of states the host supplies. A request no longer ships the vault:
  * a one-block edit on a 20k-object vault used to carry every object.
  *
@@ -2392,48 +2394,6 @@ mutation_named_ids :: proc(request: json.Object) -> [dynamic]string {
 // (mutation_states). No store or host calls occur here.
 mutation_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
  if _, ok := payload.(json.Object); !ok do return nil, "mutation payload must be an object"
- if json_str(payload, "action") == "heads" {
-  value, present := json_field(payload, "changes")
-  array, valid := value.(json.Array)
-  if !present || !valid do return nil, "changes must be an array"
-  changes := make([dynamic]Change, context.temp_allocator)
-  for item in array {
-   change, ok := change_from_json(item, context.temp_allocator)
-   if !ok do return nil, "invalid change"
-   append(&changes, change)
-  }
-  checkpoint, checkpoint_error := optional_checkpoint(payload)
-  if checkpoint_error != "" do return nil, checkpoint_error
-  heads: [dynamic]string
-  if checkpoint != nil {
-   heads = checkpoint_heads(checkpoint_tail(changes[:], checkpoint, context.temp_allocator), checkpoint, context.temp_allocator)
-  } else {
-   heads = find_heads(changes[:], context.temp_allocator)
-  }
-  result := make([dynamic]json.Value, context.temp_allocator)
-  for id in heads do append(&result, json.String(id))
-  return json.Array(result), ""
- }
- // A host's committed changes, applied to the query cache in order instead
- // of re-sending their objects' states (query_cache_apply). A refused change
- // leaves its object as cached: the host upserts that state instead.
- if json_str(payload, "action") == "apply" {
-  value, present := json_field(payload, "changes")
-  array, valid := value.(json.Array)
-  if !present || !valid do return nil, "changes must be an array"
-  applied := make([dynamic]json.Value, context.temp_allocator)
-  refused := make([dynamic]json.Value, context.temp_allocator)
-  for item in array {
-   change, ok := change_from_json(item, context.temp_allocator)
-   if !ok do return nil, "invalid change"
-   id := json.String(hex_id(change.id, context.temp_allocator))
-   append(query_cache_apply(change) ? &applied : &refused, id)
-  }
-  result := jobj()
-  result["applied"] = json.Array(applied)
-  result["refused"] = json.Array(refused)
-  return json.Object(result), ""
- }
  params, has_params := json_field(payload, "params")
  if !has_params do return nil, "params required"
  obj, ok := params.(json.Object)

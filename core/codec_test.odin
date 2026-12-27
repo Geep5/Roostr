@@ -42,11 +42,11 @@ codec_canonical_fixture_parity :: proc(t: ^testing.T) {
 		testing.expect(t, roundtrip_ok, name)
 		testing.expect(t, hex_id(encode_change(roundtrip)) == json_str(fixture, "bytesHex"), name)
 		payload := jobj()
-		payload["action"], payload["change"] = json.String("hash"), parsed
+		payload["action"], payload["change"] = json.String("encode"), parsed
 		result, dispatch_err := codec_dispatch(json.Object(payload))
 		testing.expect(t, dispatch_err == "", name)
-		result_id, result_ok := result.(json.String)
-		testing.expect(t, result_ok && string(result_id) == json_str(fixture, "id"), name)
+		encoded, _ := bytes_from_base64(string(result.(json.String) or_else ""))
+		testing.expect(t, hex_id(encoded) == json_str(fixture, "bytesHex"), name)
 	}
 }
 

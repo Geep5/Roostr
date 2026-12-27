@@ -7,7 +7,6 @@ package core
 import "core:encoding/hex"
 import "core:encoding/json"
 import "core:fmt"
-import "core:strings"
 import "core:testing"
 
 @(private = "file")

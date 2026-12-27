@@ -1,23 +1,20 @@
 package core
 
-// State sync (docs/state-sync.md): per-object bases (Checkpoint with epoch
-// >= 1, kind 31078), live deltas (kind 1078 tagged ["b", base_hash]),
-// classification of held changes against the current base, replay from a
-// base, deterministic rebase of orphans and the compaction planner. Every
-// host (WASM web app, iOS xcframework, native daemon) reaches this through
-// sync_dispatch; the JSON contract is documented on state_sync_dispatch.
+// Bases: how a store from before records folded an object's changes. A base
+// is a Checkpoint with epoch >= 1; the changes made since it carry its hash.
+// Nothing writes bases any more: this reads what a device still holds of
+// them so the upgrade into records (docs/state-objects.md "Upgrading an
+// older store") shows the same object - which held changes replay on the
+// current base, and the rebase of those this device wrote on an older one.
+// The store reaches it through src/record_convert.odin, the app's replica
+// through `sync` classify and rebase.
 
 import "core:encoding/base64"
 import "core:encoding/json"
 import "core:slice"
 import "core:strings"
 
-// Compaction thresholds: a base is due once its live deltas reach any one.
-COMPACT_MIN_DELTAS :: 20
-COMPACT_MIN_BYTES :: 48 * 1024
-COMPACT_MAX_AGE_MS :: 24 * 60 * 60 * 1000
-
-/** A held change plus the base it names in its event's `b` tag (none = pre-migration). */
+/** A held change plus the hash of the base it was written on (none = written before bases). */
 Delta :: struct {
 	change: Change,
 	b:      [32]byte,
@@ -61,13 +58,6 @@ Classification :: struct {
 	own:     []bool,
 	discard: []bool,
 	proven:  []bool,
-}
-
-/** Encode `cp` and stamp its base_hash (sha256 of the encoding: field 8 is never written). */
-base_finalize :: proc(cp: ^Checkpoint, allocator := context.allocator) -> []byte {
-	bytes := encode_checkpoint(cp^, allocator)
-	cp.base_hash = sha256(bytes)
-	return bytes
 }
 
 /** Current-base order: higher epoch, then later created_at, then the lexicographically higher hash. */
@@ -278,25 +268,6 @@ state_from_base :: proc(base: ^Checkpoint, live: []Change, allocator := context.
 	return state, ok
 }
 
-/**
- * An object's state from what a device holds: from the current base and its
- * live deltas, or - with no base - every held change replayed exactly as
- * `replay` does (optionally over a legacy kind-1079 checkpoint). Covered,
- * orphan and stale changes are never replayed. has = false: nothing to show.
- */
-base_replay :: proc(bases: []Checkpoint, deltas: []Delta, pending: map[string]bool, legacy: ^Checkpoint, allocator := context.allocator) -> (state: Object_State, has: bool, ok: bool) {
-	cls := base_classify(bases, deltas, pending, nil, context.temp_allocator)
-	if cls.current >= 0 {
-		state, ok = state_from_base(&bases[cls.current], deltas_of(deltas, cls, .Live, context.temp_allocator), allocator)
-		return state, true, ok
-	}
-	changes := make([]Change, len(deltas), context.temp_allocator)
-	for d, i in deltas do changes[i] = d.change
-	if len(changes) == 0 && legacy == nil do return {}, false, true
-	state, ok = compute_state(changes, allocator, legacy)
-	return state, true, ok
-}
-
 /** Heads of the live set: live ids no live change names as a parent; raw bytes. */
 live_heads :: proc(live: []Change, allocator := context.allocator) -> [dynamic][]byte {
 	referenced := make(map[string]bool, allocator = context.temp_allocator)
@@ -319,7 +290,7 @@ Rebased :: struct {
  * heads ∪ the rebased ids of any orphan parents being rebased with it (so a
  * chain of orphans stays a chain), sorted and deduplicated. Orphans go in
  * Kahn order; the id is the content address. Same inputs → byte-identical
- * changes on every device. The host publishes each with ["b", base hash].
+ * changes on every device.
  */
 base_rebase :: proc(base: ^Checkpoint, deltas: []Delta, cls: Classification, only: map[string]bool, allocator := context.allocator) -> [dynamic]Rebased {
 	live := deltas_of(deltas, cls, .Live, context.temp_allocator)
@@ -366,103 +337,7 @@ base_rebase :: proc(base: ^Checkpoint, deltas: []Delta, cls: Classification, onl
 	return out
 }
 
-Compact_Plan :: struct {
-	compact:    bool,
-	reason:     string, // "deltas" | "bytes" | "age" | "forced" | ""
-	live:       int,
-	live_bytes: int,
-	oldest_ms:  i64, // timestamp of the oldest live delta, 0 when none
-	orphans:    int,
-	stale:      int,
-	base:       Checkpoint, // set when compact
-	bytes:      []byte,     // encoded base, set when compact
-}
-
-/**
- * Decide whether an object's live deltas are due for a new base and, if so,
- * build it: epoch + 1, prev_base = current base hash, covered_ids = the live
- * deltas folded (Kahn order), head_ids = the replayed heads, state = current
- * base + live deltas. With no base this is the epoch-1 migration: every held
- * change is folded - over a legacy checkpoint when one seeds the replay, whose
- * covered ids are then folded too. Orphans are never folded: their writer
- * rebases them, every other device discards them (the plan reports how many
- * remain).
- */
-base_compact_plan :: proc(bases: []Checkpoint, deltas: []Delta, pending: map[string]bool, legacy: ^Checkpoint, now_ms: i64, force: bool, allocator := context.allocator) -> (plan: Compact_Plan, ok: bool) {
-	cls := base_classify(bases, deltas, pending, nil, context.temp_allocator)
-	for class in cls.classes {
-		#partial switch class {
-		case .Orphan: plan.orphans += 1
-		case .Stale: plan.stale += 1
-		}
-	}
-	live := deltas_of(deltas, cls, .Live, context.temp_allocator)
-	plan.live = len(live)
-	for c in live {
-		plan.live_bytes += len(encode_change(c, false, context.temp_allocator))
-		if plan.oldest_ms == 0 || c.timestamp < plan.oldest_ms do plan.oldest_ms = c.timestamp
-	}
-	switch {
-	case plan.live == 0:
-	case plan.live >= COMPACT_MIN_DELTAS: plan.reason = "deltas"
-	case plan.live_bytes >= COMPACT_MIN_BYTES: plan.reason = "bytes"
-	case now_ms - plan.oldest_ms > COMPACT_MAX_AGE_MS: plan.reason = "age"
-	case force: plan.reason = "forced"
-	}
-	if plan.reason == "" do return plan, true
-	plan.compact = true
-
-	state: Object_State
-	covered := make([dynamic][]byte, context.temp_allocator)
-	next: Checkpoint
-	if cls.current >= 0 {
-		cur := &bases[cls.current]
-		state, ok = state_from_base(cur, live, context.temp_allocator)
-		if !ok do return plan, false
-		for c in topo_sort(live, context.temp_allocator) do append(&covered, c.id)
-		next.epoch = cur.epoch + 1
-		next.prev_base = slice.clone(cur.base_hash[:], allocator)
-	} else {
-		seed := checkpoint_for_replay(live, legacy)
-		state, ok = compute_state(live, context.temp_allocator, legacy)
-		if !ok do return plan, false
-		// Fold exactly what compute_state applied: the legacy prefix, then the
-		// tail unless the missing originals forbade continuing it.
-		tail := live
-		if seed != nil {
-			append(&covered, ..seed.covered_ids[:])
-			tail = checkpoint_tail(live, seed, context.temp_allocator)
-			if !checkpoint_covers_all(live, seed) && !checkpoint_tail_continues(tail, seed) do tail = nil
-		}
-		for c in topo_sort(tail, context.temp_allocator, seed) do append(&covered, c.id)
-		next.epoch = 1
-	}
-	built := checkpoint_build(&state, nil, now_ms, allocator)
-	next.object_id = built.object_id
-	next.head_ids = built.head_ids
-	next.state = built.state
-	next.created_at = now_ms
-	next.covered_ids = make([dynamic][]byte, 0, len(covered), allocator)
-	for id in covered do append(&next.covered_ids, slice.clone(id, allocator))
-	plan.bytes = base_finalize(&next, allocator)
-	plan.base = next
-	return plan, true
-}
-
 // ── JSON boundary ────────────────────────────────────────────────────
-
-/** Summary of a base for ingest items and base_decode. */
-base_summary_json :: proc(cp: ^Checkpoint) -> json.Value {
-	out := jobj()
-	out["objectId"] = json.String(cp.object_id)
-	out["hash"] = json.String(hex_id(cp.base_hash[:], context.temp_allocator))
-	out["epoch"] = json.Integer(cp.epoch)
-	out["prevBase"] = json.String(hex_id(cp.prev_base, context.temp_allocator))
-	out["createdAt"] = json.Integer(cp.created_at)
-	out["headIds"] = hex_list(cp.head_ids[:])
-	out["covered"] = json.Integer(i64(len(cp.covered_ids)))
-	return json.Object(out)
-}
 
 @(private = "file")
 hex_list :: proc(ids: [][]byte) -> json.Value {
@@ -477,10 +352,9 @@ State_Input :: struct {
 	deltas:  [dynamic]Delta,
 	pending: map[string]bool,
 	own:     map[string]bool,
-	legacy:  ^Checkpoint,
 }
 
-// {bases?: [base64], changes?: [ChangeJSON & {b?: hex}], pending?: [hex], own?: [hex], checkpoint?: base64}
+// {bases?: [base64], changes?: [ChangeJSON & {b?: hex}], pending?: [hex], own?: [hex]}
 @(private = "file")
 state_input :: proc(payload: json.Value) -> (input: State_Input, err: string) {
 	input.bases = make([dynamic]Checkpoint, context.temp_allocator)
@@ -499,7 +373,7 @@ state_input :: proc(payload: json.Value) -> (input: State_Input, err: string) {
 		if !ok do return input, "invalid base64 base"
 		base, dok := decode_checkpoint(bytes, context.temp_allocator)
 		if !dok do return input, "invalid protobuf base"
-		if base.epoch < 1 do return input, "a base has epoch >= 1 (pass a legacy checkpoint as checkpoint)"
+		if base.epoch < 1 do return input, "a base has epoch >= 1"
 		if !same_object(&object_id, base.object_id) do return input, "bases and changes must belong to one object"
 		append(&input.bases, base)
 	}
@@ -529,79 +403,29 @@ state_input :: proc(payload: json.Value) -> (input: State_Input, err: string) {
 			into^[string(raw)] = true
 		}
 	}
-	legacy, lerr := optional_checkpoint(payload)
-	if lerr != "" do return input, lerr
-	if legacy != nil && object_id != "" && legacy.object_id != object_id do return input, "checkpoint describes another object"
-	input.legacy = legacy
 	return input, ""
 }
 
 /**
- * State-sync actions of sync_dispatch. Bases travel as base64 Checkpoint
+ * The base actions of sync_dispatch. Bases travel as base64 Checkpoint
  * protobuf (epoch >= 1); changes as ChangeJSON plus `b` (hex hash of the base
- * named by the event's ["b", …] tag, absent = pre-migration); `pending` lists
- * change ids this device has never published; `own` the ones written on
- * this device that no base has proven folded yet (pending ones count as own
- * without repeating them). No session is required.
+ * each was written on, absent = none); `pending` lists change ids this
+ * device has never published; `own` the ones it wrote that no base has
+ * proven folded yet (pending ones count as own without repeating them).
  *
- *   base_decode      {base} → {objectId, hash, epoch, prevBase, createdAt, headIds, covered, coveredIds, state: ObjectJSON}
- *   base_current     {bases} → {index, hash, epoch} | null
- *   classify         {bases, changes, pending?, own?} → {base: {hash, epoch} | null, live, covered,
- *                    premigrationCovered, orphan, stale, liveHeads, rebase, discard, proven}
- *                    (hex id lists; rebase = own orphans, discard = other devices' leftovers
- *                    to drop, proven = own changes a held strict ancestor folded)
- *   replay_from_base {bases, changes, pending?, checkpoint?} → ObjectJSON | null
- *                    (`checkpoint`: legacy 1079, only used when there is no base)
- *   rebase           {bases, changes, pending?, own?, orphans?: [hex]} → {base: hex, changes:
- *                    [{orphan, id, change: ChangeJSON, bytes: base64}]} in publish order (own
- *                    orphans only)
- *   compact_plan     {bases, changes, nowMs, pending?, checkpoint?, force?} → {compact, reason,
- *                    live, liveBytes, oldestMs, orphans, stale, base?: base64, hash?, epoch?,
- *                    prevBase?, folded?: [hex]}
- *   seal_base        {base, conversationKey, secret? | space?: {keyHex, spaceId, owner?}, nonce?,
- *                    blob?: {sha256, size, url?}}
- *                    → {hash, objectId, epoch, d, gid, event: {kind: 31078, content, tags},
- *                    parts: [{kind: 1080, content, tags}], blob?} | oversized without blob:
- *                    {hash, objectId, epoch, d, gid, needsBlob: true, blobKey} (wire_seal_base)
- *   base_open_blob   {hash, bytes: base64 decrypted blob} → {bytes, base: summary}
+ *   classify  {bases, changes, pending?, own?} → {base: {hash, epoch} | null, live, covered,
+ *             premigrationCovered, orphan, stale, liveHeads, rebase, discard, proven}
+ *             (hex id lists; rebase = own orphans, discard = other devices' leftovers
+ *             to drop, proven = own changes a held strict ancestor folded)
+ *   rebase    {bases, changes, pending?, own?, orphans?: [hex]} → {base: hex, changes:
+ *             [{orphan, id, change: ChangeJSON, bytes: base64}]} in Kahn order (own
+ *             orphans only)
  */
-state_sync_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
-	action := json_str(payload, "action")
-	switch action {
-	case "seal_base":
-		return wire_seal_base(payload)
-	case "base_open_blob":
-		return wire_open_base_blob(payload)
-	case "base_decode":
-		bytes, ok := bytes_from_base64(json_str(payload, "base"), context.temp_allocator)
-		if !ok do return nil, "invalid base64 base"
-		base, dok := decode_checkpoint(bytes, context.temp_allocator)
-		if !dok do return nil, "invalid protobuf base"
-		out := base_summary_json(&base).(json.Object)
-		out["coveredIds"] = hex_list(base.covered_ids[:])
-		snap := &base.state
-		state := Object_State{
-			id = snap.id, type_key = snap.type_key, fields = snap.fields, blocks = snap.blocks,
-			deleted = snap.deleted, created_at = snap.created_at, updated_at = snap.updated_at,
-			heads = make([dynamic]string, context.temp_allocator),
-		}
-		for h in base.head_ids do append(&state.heads, hex_id(h, context.temp_allocator))
-		out["state"] = object_to_json_value(&state)
-		return json.Object(out), ""
-	}
-
+base_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
 	input, err := state_input(payload)
 	if err != "" do return nil, err
 	bases, deltas := input.bases[:], input.deltas[:]
-	switch action {
-	case "base_current":
-		i := base_current(bases)
-		if i < 0 do return json.Null{}, ""
-		out := jobj()
-		out["index"] = json.Integer(i64(i))
-		out["hash"] = json.String(hex_id(bases[i].base_hash[:], context.temp_allocator))
-		out["epoch"] = json.Integer(bases[i].epoch)
-		return json.Object(out), ""
+	switch json_str(payload, "action") {
 	case "classify":
 		cls := base_classify(bases, deltas, input.pending, input.own, context.temp_allocator)
 		lists: [Delta_Class][dynamic]json.Value
@@ -636,20 +460,6 @@ state_sync_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
 		out["discard"] = json.Array(discard)
 		out["proven"] = json.Array(proven)
 		return json.Object(out), ""
-	case "replay_from_base":
-		state, has, ok := base_replay(bases, deltas, input.pending, input.legacy, context.temp_allocator)
-		if !has do return nil, ""
-		if !ok do return nil, "replay changes and block references must be acyclic"
-		// The heads the state was replayed to, sorted: a host's query upsert
-		// carries them, and the cache applies a later local commit only on
-		// exactly these (query_cache_apply).
-		out := object_to_json_value(&state)
-		heads := make([dynamic]json.Value, 0, len(state.heads), context.temp_allocator)
-		slice.sort(state.heads[:])
-		for head in state.heads do append(&heads, json.String(head))
-		object := out.(json.Object)
-		object["heads"] = json.Array(heads)
-		return object, ""
 	case "rebase":
 		cls := base_classify(bases, deltas, input.pending, input.own, context.temp_allocator)
 		if cls.current < 0 do return nil, "rebase needs a base"
@@ -673,28 +483,6 @@ state_sync_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
 		out := jobj()
 		out["base"] = json.String(hex_id(base.base_hash[:], context.temp_allocator))
 		out["changes"] = json.Array(items)
-		return json.Object(out), ""
-	case "compact_plan":
-		now, has_now := json_int(payload, "nowMs")
-		if !has_now do return nil, "compact_plan needs nowMs"
-		force, _ := json_bool(payload, "force")
-		plan, ok := base_compact_plan(bases, deltas, input.pending, input.legacy, now, force, context.temp_allocator)
-		if !ok do return nil, "replay changes and block references must be acyclic"
-		out := jobj()
-		out["compact"] = json.Boolean(plan.compact)
-		out["reason"] = json.String(plan.reason)
-		out["live"] = json.Integer(i64(plan.live))
-		out["liveBytes"] = json.Integer(i64(plan.live_bytes))
-		out["oldestMs"] = json.Integer(plan.oldest_ms)
-		out["orphans"] = json.Integer(i64(plan.orphans))
-		out["stale"] = json.Integer(i64(plan.stale))
-		if plan.compact {
-			out["base"] = json.String(base64.encode(plan.bytes, allocator = context.temp_allocator))
-			out["hash"] = json.String(hex_id(plan.base.base_hash[:], context.temp_allocator))
-			out["epoch"] = json.Integer(plan.base.epoch)
-			out["prevBase"] = json.String(hex_id(plan.base.prev_base, context.temp_allocator))
-			out["folded"] = hex_list(plan.base.covered_ids[:])
-		}
 		return json.Object(out), ""
 	}
 	return nil, "unknown sync action"

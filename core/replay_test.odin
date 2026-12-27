@@ -1,9 +1,10 @@
 #+build !js
 package core
 
-import "core:encoding/base64"
+import "core:encoding/hex"
 import "core:encoding/json"
 import "core:slice"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -19,15 +20,7 @@ replay_legacy_fixture_parity :: proc(t: ^testing.T) {
 		name := json_str(fixture, "name")
 		expected, _ := json_field(fixture, "expected")
 		wire_changes, _ := json_field(fixture, "changes")
-		payload := jobj()
-		payload["changes"] = wire_changes
-		actual, err := replay_dispatch(json.Object(payload))
-		testing.expect(t, err == "", name)
-		if err != "" do continue
-		testing.expect(t, string(marshal(actual)) == string(marshal(expected)), name)
-
-		// Exercise the native entry point using the same decoded models, twice:
-		// layout width normalization must not modify source snapshot fields.
+		// Twice over the same decoded models: layout width normalization must not modify source snapshot fields.
 		items := wire_changes.(json.Array)
 		changes := make([]Change, len(items))
 		for item, i in items {
@@ -35,7 +28,7 @@ replay_legacy_fixture_parity :: proc(t: ^testing.T) {
 			testing.expect(t, ok, name)
 			changes[i] = change
 		}
-		for repeat in 0..<2 {
+		for _ in 0..<2 {
 			state, ok := compute_state(changes)
 			native: json.Value
 			if ok do native = object_to_json_value(&state)
@@ -44,36 +37,16 @@ replay_legacy_fixture_parity :: proc(t: ^testing.T) {
 
 		// Input order is not replay order. Reversing the transport batch must
 		// preserve FIFO Kahn ordering and timestamp-selected snapshots.
-		reversed := make([dynamic]json.Value)
-		for i := len(items) - 1; i >= 0; i -= 1 do append(&reversed, items[i])
-		payload["changes"] = json.Array(reversed)
-		actual, err = replay_dispatch(json.Object(payload))
-		testing.expect(t, err == "", name)
-		testing.expect(t, string(marshal(actual)) == string(marshal(expected)), name)
-	}
-}
-
-@(test)
-replay_rejects_invalid_boundary_inputs :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	for wire in ([]string{
-		`null`,
-		`{}`,
-		`{"changes":{}}`,
-		`{"changes":[null]}`,
-		`{"changes":[{"id":"01","objectId":"a","parentIds":["01"],"ops":[],"timestamp":1,"author":""}]}`,
-		`{"changes":[{"id":"01","objectId":"a","parentIds":[],"ops":[],"timestamp":1,"author":"","snapshot":{"blocks":[{"id":"a","childrenIds":["b"]},{"id":"b","childrenIds":["a"]}]}}]}`,
-	}) {
-		payload, parse_err := json.parse(wire)
-		testing.expect(t, parse_err == nil)
-		_, err := replay_dispatch(payload)
-		testing.expect(t, err != "", wire)
+		slice.reverse(changes)
+		state, ok := compute_state(changes)
+		reversed: json.Value
+		if ok do reversed = object_to_json_value(&state)
+		testing.expect(t, string(marshal(reversed)) == string(marshal(expected)), name)
 	}
 }
 
 // A checkpoint built from any ancestry-closed prefix, replayed with the
-// remaining tail, must reproduce the full replay: state, heads, and the
-// JSON boundary. Legacy in-DAG snapshots are excluded: a checkpoint seeds
+// remaining tail, must reproduce the full replay: state and heads. Legacy in-DAG snapshots are excluded: a checkpoint seeds
 // the state, so a later Change.snapshot in the tail is replayed as ops.
 @(test)
 replay_checkpoint_parity :: proc(t: ^testing.T) {
@@ -140,16 +113,6 @@ replay_checkpoint_parity :: proc(t: ^testing.T) {
 			resumed_all, aok := compute_state(changes, checkpoint = &decoded)
 			testing.expect(t, aok, name)
 			testing.expectf(t, string(marshal(object_to_json_value(&resumed_all))) == expected, "%s: prefix %d with covered", name, k)
-
-			// Same result through the JSON boundary the browser uses.
-			payload := jobj()
-			tail_json := make([dynamic]json.Value)
-			for c in tail do append(&tail_json, change_to_json(c, ordered = true))
-			payload["changes"] = json.Array(tail_json)
-			payload["checkpoint"] = json.String(base64.encode(bytes))
-			actual, err := replay_dispatch(json.Object(payload))
-			testing.expectf(t, err == "", "%s: prefix %d dispatch %s", name, k, err)
-			testing.expectf(t, string(marshal(actual)) == expected_partial, "%s: prefix %d dispatch state", name, k)
 		}
 	}
 	testing.expect(t, covered_fixtures > 0, "fixtures without legacy snapshots must exist")
@@ -193,20 +156,10 @@ replay_checkpoint_concurrent_branches :: proc(t: ^testing.T) {
 	none, nok := compute_state(nil, checkpoint = &cp)
 	testing.expect(t, nok && len(none.heads) == 1 && none.heads[0] == "0202")
 
-	// Store rule: a superset wins regardless of created_at; a subset never does.
-	older_bigger := checkpoint_build(&full, changes, 0)
-	testing.expect(t, checkpoint_supersedes(&older_bigger, "00", &cp, "ff"))
-	testing.expect(t, !checkpoint_supersedes(&cp, "ff", &older_bigger, "00"))
-	// Two devices checkpoint different forks: neither contains the other, so
-	// neither displaces the other - a bigger covered set is not a newer one.
 	left_state, _ := compute_state(changes[:3])
-	left := checkpoint_build(&left_state, changes[:3], 3)
 	right_changes := []Change{changes[0], changes[1], changes[3]}
 	right_state, _ := compute_state(right_changes)
 	right := checkpoint_build(&right_state, right_changes, 3)
-	testing.expect(t, !checkpoint_supersedes(&left, "ff", &right, "00"), "incomparable forks never supersede")
-	testing.expect(t, !checkpoint_supersedes(&right, "ff", &left, "00"), "incomparable forks never supersede")
-	testing.expect(t, checkpoint_supersedes(&older_bigger, "00", &left, "ff") && checkpoint_supersedes(&older_bigger, "00", &right, "ff"), "the merge covers both")
 	// Replay under the other fork's checkpoint: the closed history this
 	// replica holds is real; the checkpoint is another branch and is ignored.
 	held, hok := compute_state(changes[:3], checkpoint = &right)
@@ -258,7 +211,6 @@ replay_checkpoint_detects_late_concurrent_change :: proc(t: ^testing.T) {
 	healed, _ := compute_state(nil, checkpoint = &next)
 	healed_winner, _ := fields_get(healed.fields, "winner")
 	testing.expect(t, healed_winner.str == "covered")
-	testing.expect(t, checkpoint_supersedes(&next, "00", &cp, "ff"))
 	// A tail that builds on the checkpoint's head does continue it.
 	after_json, _ := json.parse(`[{"id":"0303","objectId":"o","parentIds":["0909"],"ops":[{"fieldSet":{"key":"winner","value":{"stringValue":"after"}}}],"timestamp":4,"author":"a"}]`, parse_integers = true)
 	after, _ := change_from_json(after_json.(json.Array)[0])
@@ -266,4 +218,35 @@ replay_checkpoint_detects_late_concurrent_change :: proc(t: ^testing.T) {
 	extended, _ := compute_state([]Change{after}, checkpoint = &cp)
 	extended_winner, _ := fields_get(extended.fields, "winner")
 	testing.expect(t, extended_winner.str == "after" && len(extended.heads) == 1 && extended.heads[0] == "0303")
+}
+
+/**
+ * Fold a state replayed from genesis and the complete changes that produced
+ * it into a checkpoint. `changes` must be exactly the closed set `state` was
+ * computed from (dag_closed, no checkpoint seed); anything else makes
+ * covered_ids lie. Only tests make checkpoints: an older store left them.
+ */
+checkpoint_build :: proc(state: ^Object_State, changes: []Change, now_ms: i64, allocator := context.allocator) -> Checkpoint {
+	cp: Checkpoint
+	cp.object_id = strings.clone(state.id, allocator)
+	cp.created_at = now_ms
+	cp.head_ids = make([dynamic][]byte, 0, len(state.heads), allocator)
+	for h in state.heads {
+		raw, ok := hex.decode(transmute([]byte)h, allocator)
+		if ok do append(&cp.head_ids, raw)
+	}
+	sorted := topo_sort(changes, context.temp_allocator)
+	defer delete(sorted)
+	cp.covered_ids = make([dynamic][]byte, 0, len(sorted), allocator)
+	for c in sorted do append(&cp.covered_ids, slice.clone(c.id, allocator))
+	cp.state = Snapshot{
+		id         = cp.object_id,
+		type_key   = strings.clone(state.type_key, allocator),
+		fields     = slice.clone_to_dynamic(state.fields[:], allocator),
+		blocks     = slice.clone_to_dynamic(state.blocks[:], allocator),
+		deleted    = state.deleted,
+		created_at = state.created_at,
+		updated_at = state.updated_at,
+	}
+	return cp
 }

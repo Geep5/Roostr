@@ -5,16 +5,13 @@ package core
 // publisher (the harness) sends `live_publish`; the store hands the event to
 // its change stream (`/api/events`, frame {"type":"live",...}) and the sync
 // daemon carries it to the account's other devices as an encrypted
-// ephemeral Nostr event (LIVE_KIND: relays forward it, never keep it). A
-// receiving replica opens it in `sync` `ingest`, which answers `live`
-// instead of an importable item. The record that lasts is the reply's own
+// ephemeral Nostr event (kind 25078: relays forward it, never keep it). The
+// record that lasts is the reply's own
 // `thinking`/`thought_ms` meta (chat_post).
 
 import "core:encoding/json"
 import "core:fmt"
 
-// Ephemeral range (20000-29999). 21078 is the files' WebRTC signalling.
-LIVE_KIND :: 25078
 LIVE_TEXT_LIMIT :: 32 * 1024
 LIVE_EVENT_KINDS :: [?]string{"thinking", "step", "text", "done", "error"}
 

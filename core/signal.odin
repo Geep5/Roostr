@@ -8,14 +8,11 @@ package core
 // store hands it to its change stream (`/api/events`, frame
 // {"type":"signal",...}) where the sync daemon carries local ones to the
 // account's devices (and a shared space's members) as an encrypted ephemeral
-// Nostr event (SIGNAL_KIND). A receiving replica opens it in `sync` `ingest`,
-// which answers `signal`.
+// Nostr event (kind 25079).
 
 import "core:encoding/json"
 import "core:fmt"
 
-// Ephemeral range, next to LIVE_KIND.
-SIGNAL_KIND :: 25079
 SIGNAL_SDP_LIMIT :: 16 * 1024
 SIGNAL_CANDIDATE_LIMIT :: 2 * 1024
 // Device ids, session ids and the SDP mid.

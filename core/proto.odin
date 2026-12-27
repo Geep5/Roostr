@@ -151,21 +151,20 @@ Change :: struct {
 	snapshot:     Snapshot,
 }
 
-// A computed state plus the exact change ids folded into it. Never a Change:
-// it lives beside the DAG. Epoch 0 (fields 6/7 absent) is a legacy kind-1079
-// replay cache (docs/checkpoint-sync.md); epoch >= 1 is a state-sync BASE
-// (kind 31078, docs/state-sync.md) whose covered_ids are the deltas folded
-// since prev_base.
+// A computed state plus the exact change ids folded into it, as a store from
+// before records kept it (bases.odin; nothing writes one any more). Epoch 0
+// (fields 6/7 absent) covers its whole history; epoch >= 1 is a base, whose
+// covered_ids are the changes folded since prev_base.
 Checkpoint :: struct {
 	object_id:   string,
 	head_ids:    [dynamic][]byte,
 	covered_ids: [dynamic][]byte,
 	state:       Snapshot,
 	created_at:  i64,
-	epoch:       i64,    // field 6; 0 = legacy checkpoint
+	epoch:       i64,    // field 6; 0 = not a base
 	prev_base:   []byte, // field 7; sha256 of the previous base, empty at epoch 1
 	// Field 8, never serialized: sha256 of the encoding with field 8 absent.
-	// Set by decode_checkpoint and base_finalize; zero until then.
+	// Set by decode_checkpoint.
 	base_hash:   [32]byte,
 }
 
@@ -1113,7 +1112,7 @@ encode_checkpoint :: proc(cp: Checkpoint, allocator := context.allocator) -> []b
 // Legitimate documents sit orders of magnitude below every cap.
 MAX_DECODE_ITEMS :: 100_000 // Change.ops, Snapshot.blocks/fields, Value list items/map entries, Block field maps
 MAX_DECODE_REFS :: 50_000   // Block.children_ids, String_List values (e.g. tags), text marks, custom meta pairs
-MAX_CHECKPOINT_COVERED :: CORPUS_MAX_CHANGES // Checkpoint.covered_ids: one object's whole history, at most
+MAX_CHECKPOINT_COVERED :: 1_000_000 // Checkpoint.covered_ids: one object's whole history, at most
 
 // Per-field element cap for repeated length-delimited fields; 0 = uncapped.
 wire_count_cap :: proc(message: Wire_Message, field: u64) -> int {

@@ -1,6 +1,8 @@
 package core
 
-// DAG replay: Kahn toposort (lexicographic hex tie-break, matching the
+// Object state, and the replay of changes onto it: a commit replays its one
+// change on the record's view (record_patch.odin); the upgrade replays an
+// older store's whole history (bases.odin). Kahn toposort (lexicographic hex tie-break, matching the
 // TS engine byte-for-byte in ordering semantics), Anytype-style block
 // tree ops with deterministic layout ids, normalize pass, and state
 // computation. Port of glon/src/dag/{dag,blocks}.ts.
@@ -47,11 +49,54 @@ fields_get :: proc(fields: [dynamic]Value_Entry, key: string) -> (Value, bool) {
 	return Value{}, false
 }
 
-// ── Topological sort ─────────────────────────────────────────────────
+field_string :: proc(fields: [dynamic]Value_Entry, key: string) -> string {
+	v, ok := fields_get(fields, key)
+	if ok && v.kind == .String do return v.str
+	return ""
+}
+
+// Structural equality. Map entries compare by key regardless of order:
+// browser hosts send plain JSON objects, whose parsed order is arbitrary.
+values_equal :: proc(a, b: Value) -> bool {
+	if a.kind != b.kind do return false
+	switch a.kind {
+	case .None: return true
+	case .String: return a.str == b.str
+	case .Int: return a.i == b.i
+	case .Float: return a.f == b.f
+	case .Bool: return a.b == b.b
+	case .Bytes: return string(a.bytes) == string(b.bytes)
+	case .Link: return a.link_target == b.link_target && a.link_relation == b.link_relation
+	case .String_List:
+		if len(a.strings) != len(b.strings) do return false
+		for s, i in a.strings do if s != b.strings[i] do return false
+		return true
+	case .List:
+		if len(a.items) != len(b.items) do return false
+		for item, i in a.items do if !values_equal(item, b.items[i]) do return false
+		return true
+	case .Map:
+		if len(a.entries) != len(b.entries) do return false
+		for entry in a.entries {
+			other, found := fields_get(b.entries, entry.key)
+			if !found || !values_equal(entry.value, other) do return false
+		}
+		return true
+	}
+	return false
+}
+
+hex_bytes :: proc(text: string) -> ([]byte, bool) {
+	if len(text) == 0 || len(text) % 2 != 0 do return nil, false
+	bytes, ok := hex.decode(transmute([]byte)text, context.temp_allocator)
+	return bytes, ok
+}
 
 hex_id :: proc(id: []byte, allocator := context.allocator) -> string {
 	return string(hex.encode(id, allocator))
 }
+
+// ── Topological sort ─────────────────────────────────────────────────
 
 // Kahn with lexicographic hex tie-break. With `after`, `changes` is the tail
 // beyond a checkpoint and the sort continues the full-history Kahn run:
@@ -310,59 +355,6 @@ checkpoint_heads :: proc(tail: []Change, cp: ^Checkpoint, allocator := context.a
 	return heads
 }
 
-/**
- * Fold a state replayed from genesis and the complete changes that produced
- * it into a checkpoint. `changes` must be exactly the closed set `state` was
- * computed from (dag_closed, no checkpoint seed); anything else makes
- * covered_ids lie and every consumer drift.
- */
-checkpoint_build :: proc(state: ^Object_State, changes: []Change, now_ms: i64, allocator := context.allocator) -> Checkpoint {
-	cp: Checkpoint
-	cp.object_id = strings.clone(state.id, allocator)
-	cp.created_at = now_ms
-	cp.head_ids = make([dynamic][]byte, 0, len(state.heads), allocator)
-	for h in state.heads {
-		raw, ok := hex.decode(transmute([]byte)h, allocator)
-		if ok do append(&cp.head_ids, raw)
-	}
-	sorted := topo_sort(changes, context.temp_allocator)
-	defer delete(sorted)
-	cp.covered_ids = make([dynamic][]byte, 0, len(sorted), allocator)
-	for c in sorted do append(&cp.covered_ids, slice.clone(c.id, allocator))
-	cp.state = Snapshot{
-		id         = cp.object_id,
-		type_key   = strings.clone(state.type_key, allocator),
-		fields     = slice.clone_to_dynamic(state.fields[:], allocator),
-		blocks     = slice.clone_to_dynamic(state.blocks[:], allocator),
-		deleted    = state.deleted,
-		created_at = state.created_at,
-		updated_at = state.updated_at,
-	}
-	return cp
-}
-
-/** sha256 of the encoded bytes: dedup and tie-break key, never a trust anchor. */
-checkpoint_hash :: proc(bytes: []byte, allocator := context.allocator) -> string {
-	digest := sha256(bytes)
-	return hex_id(digest[:], allocator)
-}
-
-/**
- * Store rule when two checkpoints describe one object: the candidate must
- * cover everything the existing one covers (a strict superset wins, an
- * incomparable branch never displaces what it does not contain); for the
- * same covered set the larger hash wins so every replica converges.
- */
-checkpoint_supersedes :: proc(candidate: ^Checkpoint, candidate_hash: string, existing: ^Checkpoint, existing_hash: string) -> bool {
-	if candidate.object_id != existing.object_id do return false
-	covered := make(map[string]bool, allocator = context.temp_allocator)
-	defer delete(covered)
-	for id in candidate.covered_ids do covered[string(id)] = true
-	for id in existing.covered_ids do if string(id) not_in covered do return false
-	if len(covered) > len(existing.covered_ids) do return true
-	return candidate_hash > existing_hash
-}
-
 // ── Block tree ───────────────────────────────────────────────────────
 
 Block_Tree :: struct {
@@ -380,6 +372,36 @@ clone_block :: proc(b: Block, allocator := context.allocator) -> ^Block {
 	nb.fields = make([dynamic]Value_Entry, allocator)
 	append(&nb.fields, ..b.fields[:])
 	return nb
+}
+
+// Legacy imports add children as roots before adding parents that reference
+// those same children. Repeated references are valid — tree_serialize emits
+// each block id once. Only an active-path revisit is a cycle.
+replay_tree_valid :: proc(t: ^Block_Tree) -> bool {
+	Visit :: struct { id: string, exiting: bool }
+	colors := make(map[string]u8, allocator = context.temp_allocator)
+	defer delete(colors)
+	stack := make([dynamic]Visit, context.temp_allocator)
+	defer delete(stack)
+	for id in t.by_id {
+		if colors[id] == 2 do continue
+		append(&stack, Visit{id = id})
+		for len(stack) > 0 {
+			visit := pop(&stack)
+			if visit.exiting {
+				colors[visit.id] = 2
+				continue
+			}
+			block, exists := t.by_id[visit.id]
+			if !exists do continue
+			if colors[visit.id] == 1 do return false
+			if colors[visit.id] == 2 do continue
+			colors[visit.id] = 1
+			append(&stack, Visit{id = visit.id, exiting = true})
+			for child in block.children_ids do append(&stack, Visit{id = child})
+		}
+	}
+	return true
 }
 
 tree_build :: proc(blocks: []Block, allocator := context.allocator) -> Block_Tree {
@@ -829,7 +851,7 @@ compute_state :: proc(changes: []Change, allocator := context.allocator, checkpo
 
 /**
  * Observer of a replay, for callers that need to know who wrote what
- * (record conversion, docs/state-objects.md "Migration"). `on_change` runs
+ * (record conversion, docs/state-objects.md "Upgrading an older store"). `on_change` runs
  * once before the first change with `change` nil (the tree holds the seed),
  * then after each change has been applied and normalized. `seed_ms` is the
  * replay's starting updated_at (a checkpoint's; 0 for a legacy snapshot).

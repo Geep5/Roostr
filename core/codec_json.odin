@@ -236,23 +236,12 @@ codec_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
 		if !ok do return nil, "invalid protobuf change"
 		return change_to_json(change, ordered = true), ""
 	}
-	if action == "checkpoint_supersedes" {
-		// {candidate: base64, existing: base64} → bool, the one store rule.
-		candidate_bytes, cok := bytes_from_base64(json_str(payload, "candidate"))
-		existing_bytes, eok := bytes_from_base64(json_str(payload, "existing"))
-		if !cok || !eok do return nil, "invalid base64 checkpoint"
-		candidate, cdok := decode_checkpoint(candidate_bytes)
-		existing, edok := decode_checkpoint(existing_bytes)
-		if !cdok || !edok do return nil, "invalid protobuf checkpoint"
-		return json.Boolean(checkpoint_supersedes(&candidate, checkpoint_hash(candidate_bytes), &existing, checkpoint_hash(existing_bytes))), ""
-	}
-	if action != "encode" && action != "hash" do return nil, "unknown codec action"
+	if action != "encode" do return nil, "unknown codec action"
 	value, _ := json_field(payload, "change")
 	change, ok := change_from_json(value)
 	if !ok do return nil, "invalid change JSON"
 	preimage := encode_change(change, true)
 	digest := sha256(preimage)
-	if action == "hash" do return json.String(hex_id(digest[:], context.temp_allocator)), ""
 	change.id = digest[:]
 	bytes := encode_change(change)
 	return json.String(base64.encode(bytes, allocator = context.temp_allocator)), ""
@@ -345,4 +334,20 @@ bytes_from_base64 :: proc(s: string, allocator := context.allocator) -> ([]byte,
 	if len(s) % 4 == 1 || padding > 0 && (len(s) < 4 || len(s) % 4 != 0) do return nil, false
 	decoded, err := base64.decode(s, allocator = allocator)
 	return decoded, err == nil
+}
+
+/** `checkpoint: base64` → decoded Checkpoint, or nil when absent/null. */
+optional_checkpoint :: proc(payload: json.Value) -> (^Checkpoint, string) {
+	value, present := json_field(payload, "checkpoint")
+	if !present || value == nil do return nil, ""
+	if _, is_null := value.(json.Null); is_null do return nil, ""
+	text, is_string := value.(json.String)
+	if !is_string do return nil, "checkpoint must be base64 text"
+	bytes, ok := bytes_from_base64(string(text))
+	if !ok do return nil, "invalid base64 checkpoint"
+	cp, cok := decode_checkpoint(bytes)
+	if !cok do return nil, "invalid protobuf checkpoint"
+	out := new(Checkpoint)
+	out^ = cp
+	return out, ""
 }

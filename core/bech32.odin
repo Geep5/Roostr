@@ -92,15 +92,6 @@ bech32_decode :: proc(s: string, allocator := context.temp_allocator) -> (hrp: s
 	return hrp, out[:], true
 }
 
-/** Hex pubkey from an npub or 64-hex string; "" when neither. */
-pubkey_hex :: proc(key: string, allocator := context.temp_allocator) -> string {
-	lower := strings.to_lower(strings.trim_space(key), context.temp_allocator)
-	if is_hex_pubkey(lower) do return strings.clone(lower, allocator)
-	hrp, raw, ok := bech32_decode(lower, context.temp_allocator)
-	if !ok || hrp != "npub" || len(raw) != 32 do return ""
-	return hex_id(raw, allocator)
-}
-
 is_hex_pubkey :: proc(key: string) -> bool {
 	if len(key) != 64 do return false
 	for c in key do if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') do return false

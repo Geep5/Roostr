@@ -3,8 +3,7 @@ package core
 // State records (docs/state-objects.md): an object stored as its current
 // state, every property, block and chat message stamped with a hybrid clock
 // time and a device. Two copies merge entry by entry - the larger stamp
-// wins - so order and repetition never matter. Lives beside the DAG until
-// the switch; nothing reads records yet. The Rust engine
+// wins - so order and repetition never matter. The Rust engine
 // (roostr-engine/src/record.rs) implements the same contract, checked by the
 // shared vectors in testdata/record_vectors/.
 
@@ -939,13 +938,6 @@ record_to_json :: proc(r: Record, allocator := context.temp_allocator) -> json.V
 	o["blocks"] = entries_to_json(r.blocks[:], allocator)
 	o["messages"] = entries_to_json(r.messages[:], allocator)
 	o["createdAt"] = json.Integer(r.created_at)
-	return json.Object(o)
-}
-
-patch_to_json :: proc(p: Patch, allocator := context.temp_allocator) -> json.Value {
-	o := jobj(allocator)
-	o["objectId"] = json.String(p.object_id)
-	o["entries"] = entries_to_json(p.entries[:], allocator)
 	return json.Object(o)
 }
 

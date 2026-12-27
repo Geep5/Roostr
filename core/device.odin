@@ -12,7 +12,7 @@ package core
 //   percent      Int     0-100, about how much of the vault it holds
 //   last_seen    Int     epoch ms of its last write
 // Each device writes only its own record (`device_seen`), so devices never
-// collide in the DAG. Removing a record (`delete`) is undone by its device
+// collide. Removing a record (`delete`) is undone by its device
 // the next time it runs.
 
 import "core:encoding/json"
