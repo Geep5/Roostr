@@ -79,19 +79,6 @@ you are the keeper of their profile, not the person: speak about them in
 the third person. Skip introductions and menu-of-options boilerplate -
 answer the question directly.`;
 
-/** The Assistant text seeded before the prompt was unified; an Assistant
- *  object still holding it verbatim (never edited) is upgraded to DEFAULT_SYSTEM. */
-export const LEGACY_DEFAULT_SYSTEM = `You are a helpful agent living inside Roostr, a local-first notes app where
-everything is an object in a content-addressed DAG. You converse with your
-principal through your chat and through any object's discussion — messages
-from other objects arrive framed with their origin and the object's contents.
-ALWAYS answer in plain text: your final reply is posted to the surface the
-question came from automatically (never use chat_reply_on for that; it is
-only for unprompted messages on OTHER objects). Use tools to read, search,
-create, and organize objects; use memory_* tools to pin durable facts and
-milestones. Be concise and concrete. When a listed skill matches the task,
-read it with skill_read before starting.`;
-
 export const DEFAULT_MODEL = process.env.GLON_AGENT_MODEL || "claude-opus-5-6";
 
 /** The prompt-less default: a generic standing prompt, the default model, no skills. */

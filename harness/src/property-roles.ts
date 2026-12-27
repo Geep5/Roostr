@@ -11,7 +11,6 @@ import { queryAll, setField, str, sv, type ValueJSON } from "./api";
 export const ROLES = ["who", "when", "state", "setup", "details"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const ROLE_LABELS: Record<Role, string> = { who: "Who", when: "When", state: "State", setup: "Setup", details: "Details" };
 
 /** The built-in places; any other property is Details. */
 export const BUILTIN_ROLES: Readonly<Record<string, Role>> = {

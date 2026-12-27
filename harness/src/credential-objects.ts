@@ -66,10 +66,6 @@ const ANTHROPIC_PLAN_SERVICE = "anthropic";
 /** Credentials this computer looks after, as last refreshed. */
 let mine: CredentialRow[] = [];
 
-export function localCredentials(): CredentialRow[] {
-	return mine;
-}
-
 /** The space's credential for `service` (anthropic, openai): an active one if it has several, else the oldest. */
 export function spaceCredential(creds: QueryRow[], space: string, service: string): QueryRow | undefined {
 	const mine = creds.filter((c) => str(c.fields, "channel") === space && str(c.fields, "service") === service).sort((a, b) => a.createdAt - b.createdAt);
@@ -766,15 +762,6 @@ export function agentCredentialIds(agent: { fields: Record<string, ValueJSON> })
 	if (!v) return [];
 	const items = v.valuesValue?.items ?? [v];
 	return items.map((i) => i.linkValue?.targetId || i.stringValue || "").filter(Boolean);
-}
-
-/** Pasted keys of the first active credential of a service that this computer looks after (the Discord bot token). */
-export function localKeys(service: string): Record<string, string> | null {
-	for (const c of mine) if (c.service === service && c.status === "active") {
-		const keys = credentialKeys(c.fields);
-		if (keys) return keys;
-	}
-	return null;
 }
 
 /** One prompt section: the credentials an agent lists, and how to use them. */
