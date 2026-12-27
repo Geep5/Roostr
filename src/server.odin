@@ -354,7 +354,7 @@ route :: proc(sock: net.TCP_Socket, req: Request) {
 // surface. A type hidden on one host and listed on the other is how
 // machines became invisible on localhost and visible on the website.
 // Engine internals only: agents, templates, skills, properties, types and spaces all list.
-// Directories (core/directory.odin) are bookkeeping for partial replicas;
+// Directories (core/directory.odin) are bookkeeping;
 // device records (core/device.odin) are Settings' "Your devices".
 HIDDEN_LIST_TYPES :: []string{"program", "typescript", "json", "proto", "peer", "pinned_fact", "milestone", VANISH_LOG_TYPE, "user_prefs", "descriptor", "install", "set", core.DIRECTORY_TYPE, core.DEVICE_TYPE, ""}
 

@@ -35,10 +35,8 @@ flowchart LR
 - A new device loads any space with **one download plus one query**.
 - An online device catches up with **one query per reconnect**.
 - **No edit history** to maintain.
-- End-to-end encrypted, signed by members, works
-  offline, every device converges to the same state.
-- Lite devices (web, iPhone) can still fetch one object without the whole
-  space.
+- End-to-end encrypted, signed by members, works offline, every device
+  converges to the same state.
 
 ## Non-goals
 
@@ -231,9 +229,7 @@ tombstones included, in a fixed order.
   each bucket a run of length-prefixed `Record` protobufs sorted by id,
   compressed per bucket (raw DEFLATE, below) and the whole pack encrypted
   with the existing Blossom frame format (`harness/src/blossom.ts`:
-  AES-256-GCM, 4 MiB frames). Per-bucket compression plus the index let a
-  **Lite** device fetch the frames holding one bucket with an HTTP Range
-  request instead of the whole pack. Byte layout below.
+  AES-256-GCM, 4 MiB frames). Byte layout below.
 - **Key**: `HMAC-SHA256(space key, "roostr-pack-v1" || cursor)`, the cursor
   as 8 bytes big-endian (personal stream: the personal conversation key) -
   only members can read it, and every pack has its own key.
@@ -312,28 +308,6 @@ as ciphertext || 16-byte tag; the blob is the frames concatenated (the last
 frame shorter; an empty plaintext is one empty frame). A per-pack key makes
 the fixed nonces safe.
 
-**Reading one bucket (Lite)**: frame i holds plaintext
-`[i * 4 MiB, (i + 1) * 4 MiB)` and sits at blob bytes
-`[i * (4 MiB + 16), (i + 1) * (4 MiB + 16))`, the last frame shorter.
-
-1. Range-fetch frame 0 (`bytes=0-4194319`, or the whole blob when smaller),
-   decrypt it and read the header and payload start `p` (`pack_read_header`
-   needs only that prefix).
-2. Bucket b covers plaintext `[p + offset, p + offset + length)`; with
-   `first = (p + offset) / 4 MiB` and `last = (p + offset + length - 1) / 4 MiB`,
-   Range-fetch blob bytes `[first * (4 MiB + 16), min((last + 1) * (4 MiB + 16), blob size))`
-   (`frame_range` / `packFrameRange`).
-3. Decrypt those frames with nonces `first ..= last` (`frames_decrypt(bytes,
-   key, first)`), skip `p + offset - first * 4 MiB` bytes, take `length`,
-   and `pack_read_bucket` it (checked against the header hash, so the
-   records match the announced fingerprint).
-
-Every byte is authenticated (whole GCM frames), so a Lite read costs frame
-0 plus the one or two frames holding the bucket - up to ~8-12 MiB, not
-1/256 of the pack. Packs (~6-8 MB) are one or two frames, so a Lite
-device effectively downloads the whole pack; smaller frames for packs would
-be a format change (new key label).
-
 ## Fingerprints
 
 - **Record hash** = sha256 of the record's canonical encoding (entries
@@ -347,7 +321,7 @@ when it is in step, and the buckets say where it is not.
 
 ## Device flows
 
-**New device / Lite → full**
+**New device**
 1. REQ the pack announcement for each stream it needs (one round trip).
 2. Download each pack (one HTTP GET each), verify sha256, decrypt,
    decompress, bulk-insert records in one transaction.
@@ -368,11 +342,6 @@ ledger) was caught up: what was vanished meanwhile takes its unsent edits
 with it. Their stamps are their real (hybrid) times, so they merge correctly
 however late they arrive. A patch is removed from the journal when the relay
 acknowledges it (`OK`); a resend is harmless (merge is idempotent).
-
-**Lite device opening one object**: read the bucket index from the pack
-header (frame 0), Range-fetch the frames holding that bucket (Pack layout),
-take the record, then apply patches for that object (`h` filter, `after`
-the pack cursor).
 
 ## Tombstones
 
@@ -478,10 +447,11 @@ Open: cursors and packs use the first relay only; stamps carry the
 daemon's local `devices.json` index (no shared device table yet; merge
 still converges on ties by canonical bytes) and the signer is not checked
 against it; a space's owner-only fields (`members`, `served_by`, …) are not
-guarded against its other writers; the relay honours retention deletes only for the builder's own
-events (other members' patches stay); tombstones are never dropped; a device that starts reading a re-keyed space before the
-administrator's first pack of its new stream gets only the edits made
-since the re-key.
+guarded against its other writers; the relay honours retention deletes only
+for the builder's own events (other members' patches stay); tombstones are
+never dropped; a device that starts reading a re-keyed space before the
+administrator's first pack of its new stream gets only the edits made since
+the re-key.
 
 ## The app's replica
 
@@ -510,9 +480,6 @@ own computer's store (roostr.space, the iPhone, the Mac app).
   Cursors are of the first relay; patches go to all. A `vanish` also
   publishes kind 1082 and drops the records here; received 1082s drop the
   record and refuse its patches for 30 days.
-- **Lite**: `RecordSync::fetch_object` reads one object from frame 0 and
-  the frames holding its bucket (HTTP Range, `frame_range`), then its
-  patches after the pack (`#h`).
 
 Tests: `cargo test -p roostr-replica --test records`
 (builds `../RoostrRelay` with odin, or `ROOSTR_RELAY_BIN`). Against the
@@ -520,15 +487,15 @@ daemon: `bun harness/scripts/records-daemon.ts` (relay + Blossom, a daemon
 packing and patching its personal stream and a shared space; prints
 `export RECORDS_DAEMON_*` and stays up), then with those exported `cargo
 test -p roostr-replica --test records -- --ignored
-a_replica_reaches_the_daemons_root`: each stream's root, and full and Lite
-views of a sample, equal the daemon's.
+a_replica_reaches_the_daemons_root`: each stream's root, and the views of
+a sample, equal the daemon's.
 
-## Directories: drawing a vault before holding it
+## Directories
 
-A device that holds only part of the vault draws the
-sidebar, spaces, types, properties and per-type counts from two kinds of
-ordinary synced objects (`core/directory.odin`, type `directory`, hidden from
-untyped queries, object lists and the graph like the vanish ledger):
+The sidebar, spaces, types, properties and per-type counts, summed up in two
+kinds of ordinary synced objects (`core/directory.odin`, type `directory`,
+hidden from untyped queries, object lists and the graph like the vanish
+ledger):
 
 - `__directory__` (no `channel`: the personal stream) - one field
   `space:<spaceId>` per live space: Map `{name, icon, created}` (`icon` =
