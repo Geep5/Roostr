@@ -1,7 +1,7 @@
 /**
  * A property's role: the Properties pane section it shows under (Who, When,
  * State, Setup, Details), held in the relation's `role` field. The app reads
- * the same built-in places (gpui roostr-properties role.rs) for a relation
+ * the same built-in places (its roostr-properties crate, role.rs) for a relation
  * with no `role`; this seeds them so every reader agrees, and agents see the
  * same sections (object_get's `sections`).
  */

@@ -230,21 +230,21 @@ second — unchanged).
 1. **Engine** (`glonOdin/core`): `serving.odin` resolver + ABI method +
    fixtures (pinned, pinned-uncapable, agent pin, agent-capable, guest-list
    order, capability move, tie-break, unsatisfied, unserved). Bundle
-   `skills` and `repo_path` relations. Rebuild `engine.wasm`, xcframework.
+   `skills` and `repo_path` relations. Rebuild `engine.wasm`.
 2. **Harness**: capability objects written by `skillmgr`; `machine.ts` loses
    `spaceMine`/`claims`, gains `serverOf(objectId)` over cached machines +
    channels (20 s TTL as today, invalidated on relevant commits);
    `schedule.ts`, `index.ts` gates, `workspace.ts` binding check; machine-object discussion
    served by its machine.
 3. **Website**: header chip + picker, Repeat cell, Machine panel "serves"
-   list. iOS follows through the bundle.
+   list. 
 4. **Cleanup**: README "Sync (nostr)" paragraph, `claims` field removal,
    channel `served_by` removal (agents carry the machine choice).
 
 ## Verification
 
 - Engine fixtures for every resolver branch, run by the existing
-  native/WASM/Swift parity runners.
+  native/WASM parity runners.
 - Two harnesses against the local relay (`relay7799`), machine A without
   browserless, machine B with: an object whose Skills list browserless
   and a daily repeat fires **only** on B (`fired_by`, `last_run.machine`);

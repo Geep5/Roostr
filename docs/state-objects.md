@@ -195,7 +195,7 @@ over kept blocks, and undo is local. Where today's replay does more than
 - **Author of a change** becomes the stamp's device; the signer check
   (`src/shared_authority.odin`) moves from changes to patches.
 - The engine exists twice - Odin (`core/`) and Rust
-  (`RoostrWebsite/gpui/crates/roostr-engine`, used by the web and iPhone
+  (`RoostrWebsite/app/crates/roostr-engine`, used by the web and iPhone
   replicas); both get `Record` and the merge, with shared test vectors.
 
 ### Device table
@@ -589,7 +589,7 @@ since the re-key.
 
 ### Record mode (Rust replica, `roostr-records`, off by default)
 
-The replica (`RoostrWebsite/gpui/crates/roostr-replica`, `src/records.rs`)
+The replica (`RoostrWebsite/app/crates/roostr-replica`, `src/records.rs`)
 runs on records when its device-local `roostr-records` key is `"1"`
 (browser `localStorage`, desktop/iOS `local.json`; natively also
 `ROOSTR_RECORDS=1`), through `ReplicaBackend::records_if_flagged` in

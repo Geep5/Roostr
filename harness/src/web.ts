@@ -22,7 +22,7 @@ export const WEB_PORT = 5190;
 export const WEB_ORIGIN = `http://${WEB_HOST}:${WEB_PORT}`;
 
 /** Everything build-web.sh reads, relative to the RoostrWebsite repo. */
-const INPUTS = ["app/Cargo.toml", "app/Cargo.lock", "app/crates", "app/scripts/build-web.sh", "gpui/crates", "static"];
+const INPUTS = ["app/Cargo.toml", "app/Cargo.lock", "app/crates", "app/scripts/build-web.sh", "static"];
 /** Directories under the inputs that are build output, not input. */
 const SKIPPED: Record<string, true> = { target: true, node_modules: true, ".git": true };
 /** What a finished build always writes. */

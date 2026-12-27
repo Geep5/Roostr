@@ -2,7 +2,7 @@
 
 Status: core, daemon and harness implemented (compaction and deletions
 behind flags, see "Computers"); web and iOS replicas implemented in Rust
-(`RoostrWebsite/gpui/crates/roostr-replica`). Supersedes the
+(`RoostrWebsite/app/crates/roostr-replica`). Supersedes the
 "replay everything" contract of `docs/checkpoint-sync.md`.
 
 ## Why
@@ -395,7 +395,7 @@ A base whose base64 needs more than `WIRE_MAX_CHUNKS` (64) parts - over
    between them.
 
 Hosts: daemon + harness (`glonOdin`), and the Rust replica
-(`RoostrWebsite/gpui/crates/roostr-replica`, `src/sync/history.rs`) shared
+(`RoostrWebsite/app/crates/roostr-replica`, `src/sync/history.rs`) shared
 by the web app and the iOS app (`RoostrWebsite/app`). The core (`core/`, linked natively and as WASM)
 owns: base encode/decode/hash, current-base choice,
 live/orphan classification, rebase change construction, replay from base,
@@ -467,7 +467,7 @@ other devices' fields and sets `version`. Two devices building the same
 directory at once merge into one object (fixed ids); their counts overshoot
 until the next repair. A converged vault plans nothing.
 
-**A lite replica** (`RoostrWebsite/gpui/crates/roostr-replica`,
+**A lite replica** (`RoostrWebsite/app/crates/roostr-replica`,
 `src/sync/lite.rs`). A replica decides once, on its first start, whether it
 holds the vault whole (device kv `roostr-holding` = `full`) or in part
 (`lite`): the browser and the iPhone start lite when their store holds

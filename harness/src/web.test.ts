@@ -46,14 +46,14 @@ test("responses carry the file's type, no-cache, and the daemon-mode default on 
 });
 
 test("a build is needed when an output is missing or an input is newer", () => {
-	const input = join(repo, "gpui/crates/a.rs");
+	const input = join(repo, "app/crates/a.rs");
 	mkdirSync(join(input, ".."), { recursive: true });
 	writeFileSync(input, "");
 	utimesSync(input, new Date(0), new Date(0));
 	expect(buildReason(repo)).toBeNull();
 	utimesSync(input, new Date(), new Date(Date.now() + 60_000));
-	expect(buildReason(repo)).toBe("gpui/crates changed since app/web-dist was built");
-	const target = join(repo, "gpui/crates/target/x");
+	expect(buildReason(repo)).toBe("app/crates changed since app/web-dist was built");
+	const target = join(repo, "app/crates/target/x");
 	mkdirSync(join(target, ".."), { recursive: true });
 	utimesSync(input, new Date(0), new Date(0));
 	writeFileSync(target, "");

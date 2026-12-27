@@ -448,7 +448,7 @@ other space gets them, and copies there that nobody edited are removed.
 ## Verified
 
 - Native/WASM codec, replay, query, mutation and wire fixtures are in `core/` and
-  `query_tests/`, with Rust runners in `RoostrWebsite/gpui/crates/roostr-engine/tests/`
+  `query_tests/`, with Rust runners in `RoostrWebsite/app/crates/roostr-engine/tests/`
   (`parity.rs`, `query.rs`, `abi.rs` through the native binding; `web.rs` loads the
   site's `engine.wasm` in a browser).
   `core/nip44_vectors.json` is the official NIP-44 vector set;
@@ -456,7 +456,7 @@ other space gets them, and copies there that nobody edited are removed.
   engine is held to the bytes already on the relays.
 - `odin test core`, `odin test query_tests`, and `odin test src` exercise domain
   and local authorization contracts. The replica's tests
-  (`RoostrWebsite/gpui/crates/roostr-replica/tests/`) cover shared-space
+  (`RoostrWebsite/app/crates/roostr-replica/tests/`) cover shared-space
   authority, chunk bounds, the durable publish outbox and state sync;
   `roostr-engine/tests/abi.rs` covers ABI lifetime.
 
