@@ -41,6 +41,11 @@ interface FakeRelay {
 	ephemeralFilters(): Filter[];
 	/** Drop every connection, as a relay deploy does. */
 	drop(): void;
+	/** Answer no `after` query (a stream's catch-up) until `release`. */
+	hold(): void;
+	release(): void;
+	/** `after` queries waiting for an answer. */
+	waiting(): number;
 	stop(): void;
 }
 
@@ -77,6 +82,8 @@ function fakeRelay(): FakeRelay {
 	const sockets = new Map<number, Bun.ServerWebSocket<{ connection: number }>>();
 	const subs = new Map<string, Sub>();
 	const received: Event[] = [];
+	let holding = false;
+	const held: Array<() => void> = [];
 	const server = Bun.serve<{ connection: number }>({
 		port: 0,
 		fetch(req, srv) {
@@ -100,7 +107,9 @@ function fakeRelay(): FakeRelay {
 					deliver(event);
 				} else if (type === "REQ") {
 					subs.set(`${ws.data.connection}/${String(a)}`, { connection: ws.data.connection, filters: rest });
-					ws.send(JSON.stringify(["EOSE", a]));
+					const answer = () => ws.send(JSON.stringify(["EOSE", a]));
+					if (holding && rest.some((filter) => "after" in filter)) held.push(answer);
+					else answer();
 				} else if (type === "CLOSE") {
 					subs.delete(`${ws.data.connection}/${String(a)}`);
 				}
@@ -122,6 +131,14 @@ function fakeRelay(): FakeRelay {
 		drop: () => {
 			for (const ws of sockets.values()) ws.close();
 		},
+		hold: () => {
+			holding = true;
+		},
+		release: () => {
+			holding = false;
+			for (const answer of held.splice(0)) answer();
+		},
+		waiting: () => held.length,
 		stop: () => server.stop(true),
 	};
 }
@@ -131,6 +148,9 @@ let previousRoot: string | undefined;
 let relay: FakeRelay;
 let sync: RecordSync | null;
 let mutations: Array<Record<string, unknown>>;
+/** The daemon's unsent patches. */
+let journal: Array<{ id: string; objectId: string; space: string; patch: string }>;
+let journalReads: number;
 let handlers: api.EphemeralHandlers;
 let id: Identity;
 let restore: Array<() => void>;
@@ -146,7 +166,16 @@ async function start(shared: boolean): Promise<void> {
 			return Response.json({ ok: true });
 		}
 		if (url.endsWith("/api/records/cursors")) return Response.json({});
-		if (url.endsWith("/api/records/journal")) return Response.json({ items: [] });
+		if (url.endsWith("/api/records/journal")) {
+			journalReads++;
+			return Response.json({ items: journal });
+		}
+		if (url.endsWith("/api/records/journal/ack")) {
+			const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+			journal = journal.filter((item) => !ids.includes(item.id));
+			notify();
+			return Response.json({ removed: ids.length });
+		}
 		if (url.endsWith("/api/vanished")) return Response.json({ vanished: [], count: 0 });
 		if (url.endsWith(`/api/objects/${SPACE}`)) {
 			const member = { mapValue: { entries: { npub: { stringValue: writerPk }, role: { stringValue: "writer" } } } };
@@ -175,6 +204,8 @@ beforeEach(async () => {
 	relay = fakeRelay();
 	sync = null;
 	mutations = [];
+	journal = [];
+	journalReads = 0;
 	handlers = {};
 	restore = [];
 });
@@ -266,4 +297,21 @@ test("the progress subscription comes back after the relay drops the connection"
 	relay.deliver(finalizeEvent({ kind: 25078, created_at: Math.floor(Date.now() / 1000), tags: [], content: nip44.encrypt(JSON.stringify(PROGRESS), conversationKey) }, sk));
 	await until(() => mutations.length > 0);
 	expect(mutations).toEqual([{ action: "live_publish", event: PROGRESS, origin: "relay" }]);
+});
+
+test("nothing unsent goes out before the stream was caught up; what the catch-up vanished never does", async () => {
+	const patch = (id: string) => ({ id: `1-${id}.pb`, objectId: id, space: "", patch: "AAAA" });
+	journal = [patch("kept"), patch("vanished")];
+	relay.hold();
+	await start(false);
+	await until(() => relay.waiting() > 0);
+	sync!.scheduleFlush();
+	await Bun.sleep(50);
+	expect(sent(1081)).toEqual([]);
+	expect(journalReads).toBe(0);
+	// The store drops a vanished object's unsent edits as the catch-up applies the vanish.
+	journal = journal.filter((item) => item.objectId !== "vanished");
+	relay.release();
+	await until(() => journal.length === 0);
+	expect(sent(1081).map((event) => event.tags[0])).toEqual([["h", blindObjectId(id, "kept")]]);
 });

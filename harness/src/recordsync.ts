@@ -6,7 +6,8 @@
  * and one per shared space (`s` = the blinded space tag). Keys and blinding:
  * identity.ts, shared-spaces.ts. Per stream:
  *
- *   - Journal -> relay: every unsent patch as kind 1081 (NIP-44 of the
+ *   - Journal -> relay, once the stream was read to its head: every unsent
+ *     patch as kind 1081 (NIP-44 of the
  *     base64 Patch bytes, `c`-chunked past 40k chars), every local vanish as
  *     kind 1082 ({object_id}); acknowledged to the daemon on the relay's OK.
  *   - Relay -> store: REQ `after` the stored cursor, paged; EVENT `seq` and
@@ -220,6 +221,7 @@ export class RecordSync {
 	private flushAgain = false;
 	private persistTimer: Timer | null = null;
 	private timers: Timer[] = [];
+	private stopped = false;
 	/** The shared-space view the ephemeral bridge reads: spaces by id, object -> owning space. */
 	private spaces = new Map<string, SharedSpace>();
 	private spaceMap = new Map<string, string>();
@@ -324,8 +326,21 @@ export class RecordSync {
 			const processed = current && Number.isSafeInteger(saved.cursor) ? saved.cursor : 0;
 			const run: StreamRun = { stream, processed, head: 0, oldest: 1, live: null, chain: Promise.resolve(), groups: new Map(), announcement: null, caughtUp: false };
 			this.runs.set(label, run);
-			this.enqueue(run, () => this.catchUp(run));
+			void this.enqueue(run, () => this.firstCatchUp(label, run));
 		}
+	}
+
+	/** Until a stream was read to its head once, nothing of it goes out (flush): keep trying, then send. */
+	private async firstCatchUp(label: string, run: StreamRun): Promise<void> {
+		while (!this.stopped && this.runs.get(label) === run && !run.caughtUp) {
+			try {
+				await this.catchUp(run);
+			} catch (err) {
+				log(`[${label.slice(0, 8)}] first catch-up failed, trying again:`, err instanceof Error ? err.message : err);
+				await Bun.sleep(this.config.journalPollMs);
+			}
+		}
+		this.scheduleFlush();
 	}
 
 	/** Object -> owning space for the ephemeral bridge; `objectId` still unlisted afterwards counts as this account's. */
@@ -593,15 +608,23 @@ export class RecordSync {
 			});
 	}
 
-	/** Publish every journal item; acknowledge the ones the relay accepted. */
+	/**
+	 * Publish every journal item; acknowledge the ones the relay accepted.
+	 * An item waits until its stream and the personal one (it holds the vanish
+	 * ledger) were caught up once: what was vanished while this computer was
+	 * away takes its unsent edits out of the journal first. So the streams are
+	 * looked at before the journal is read.
+	 */
 	private async flush(): Promise<void> {
+		if (!this.runs.get(PERSONAL)?.caughtUp) return;
+		const ready = new Set([...this.runs.values()].filter((run) => run.caughtUp));
 		const { items } = await daemonGet<{ items: JournalItem[] }>("/api/records/journal");
 		if (items.length === 0) return;
 		const acked: string[] = [];
 		let failed = 0;
 		for (const item of items) {
 			const run = this.runFor(item.space);
-			if (!run) return; // streams not loaded yet
+			if (!run || !ready.has(run)) continue;
 			let ok = true;
 			for (const event of this.eventsFor(run, item)) {
 				const result = await this.relay.publish(event);
@@ -711,6 +734,7 @@ export class RecordSync {
 	}
 
 	stop(): void {
+		this.stopped = true;
 		for (const timer of this.timers) clearInterval(timer);
 		this.relay.shutdown();
 	}
