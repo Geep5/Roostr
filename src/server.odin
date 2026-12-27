@@ -327,48 +327,12 @@ read_request :: proc(sock: net.TCP_Socket) -> (Request, bool) {
 // ── Routing ──────────────────────────────────────────────────────────
 
 route :: proc(sock: net.TCP_Socket, req: Request) {
-	// Record mode is offline-only: nothing is published or imported through
-	// the change/base/checkpoint protocol (docs/state-objects.md "Record mode").
-	if records_sync_refused(req.path) {
-		respond_error(sock, "record mode (GLON_RECORDS=1) is offline-only: sync is off", "409 Conflict")
-		return
-	}
 	if records_route(sock, req) do return
 	switch {
 	case req.method == "GET" && req.path == "/api/objects":
 		handle_list_objects(sock)
 	case req.method == "GET" && strings.has_prefix(req.path, "/api/objects/"):
 		handle_get_object(sock, req.path[len("/api/objects/"):])
-	case req.method == "GET" && req.path == "/api/sync/digest":
-		handle_sync_digest(sock)
-	case req.method == "GET" && req.path == "/api/changes":
-		handle_changes_manifest(sock)
-	case req.method == "GET" && strings.has_prefix(req.path, "/api/changes/"):
-		handle_changes_get(sock, req.path[len("/api/changes/"):])
-	case req.method == "POST" && req.path == "/api/changes":
-		handle_changes_import(sock, req.body)
-	case req.method == "POST" && req.path == "/api/changes/published":
-		handle_changes_published(sock, req.body)
-	case req.method == "GET" && req.path == "/api/bases":
-		handle_bases_list(sock)
-	case req.method == "GET" && strings.has_prefix(req.path, "/api/bases/"):
-		handle_bases_get(sock, req.path[len("/api/bases/"):])
-	case req.method == "POST" && req.path == "/api/bases":
-		handle_bases_import(sock, req.body)
-	case req.method == "POST" && req.path == "/api/bases/build":
-		handle_bases_build(sock, req.body)
-	case req.method == "POST" && req.path == "/api/bases/seal":
-		handle_bases_seal(sock, req.body)
-	case req.method == "POST" && req.path == "/api/bases/rebase":
-		handle_bases_rebase(sock, req.body)
-	case req.method == "POST" && req.path == "/api/bases/covered":
-		handle_bases_covered(sock, req.body)
-	case req.method == "GET" && req.path == "/api/checkpoints":
-		handle_checkpoints_list(sock)
-	case req.method == "POST" && req.path == "/api/checkpoints/build":
-		handle_checkpoint_build(sock, req.body)
-	case req.method == "POST" && req.path == "/api/checkpoints":
-		handle_checkpoints_import(sock, req.body)
 	case req.method == "GET" && req.path == "/api/vanished":
 		handle_vanished(sock)
 	case req.method == "GET" && req.path == "/api/settings":
@@ -542,7 +506,7 @@ handle_channels :: proc(sock: net.TCP_Socket) {
 		sock:    net.TCP_Socket,
 		keyring: json.Value,
 	}
-	// Ownership lives in the keyring, not the DAG: "" is this identity.
+	// Ownership lives in the keyring, not in an object: "" is this identity.
 	ctx := Ctx{sock, channel_keys_snapshot()}
 	with_states(proc(states: map[string]^core.Object_State, user: rawptr) {
 		c := cast(^Ctx)user

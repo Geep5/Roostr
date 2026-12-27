@@ -1,34 +1,26 @@
 package glon
 
-// Vanish: real deletion, as opposed to the `deleted` tombstone flag.
+// Vanish: real deletion, as opposed to the `deleted` tombstone flag, which
+// leaves the record on every device. Vanishing an object means:
 //
-// `Object_Delete` only appends a tombstone — the object's changes stay on
-// disk and on the relays, and the sync daemon's union reconcile keeps
-// re-importing and re-publishing them forever. Vanishing an object means
-// three things must happen together, or the object comes back:
-//
-//   1. Its change files are removed locally.
-//   2. Every device learns the object is vanished, so nobody republishes
-//      it and nobody accepts a relay copy back. That record must itself
-//      sync, so it lives in the DAG: a `vanish_log` object whose fields
-//      map vanished object id → purge timestamp. It rides the same
-//      kind-1078 transport as everything else and can never be vanished.
-//   3. The relays are asked to drop the events (NIP-09 kind 5). That part
-//      belongs to the harness, which holds the nostr key; it is advisory
-//      and unreliable, which is exactly why (1) and (2) carry the weight.
+//   1. Its record and unsent patches are removed here.
+//   2. Every device learns the object is vanished, so nobody accepts a copy
+//      back: a `vanish_log` object whose fields map vanished object id →
+//      purge timestamp. It syncs like any object and can never be vanished
+//      itself. The harness also announces each vanish in the object's own
+//      stream (kind 1082, records_journal_vanish_locked), which reaches the
+//      other members of a shared space.
 //
 // The ledger is authoritative and enforced, not merely recorded: when a
-// vanished object's directory exists (a relay copy raced in before the
-// ledger arrived, or an old device republished it), the store deletes it
-// on the next load.
+// vanished object's record exists (a relay copy raced in before the ledger
+// arrived), the store deletes it on the next load.
 //
 // A space in the ledger takes everything in it (core.object_vanished), so
 // objects the deleting device never saw - created on another computer, or
 // arriving later - go too. The store purges them on load and records their
-// ids in the ledger as well: other devices then refuse them by id (even a
-// change that carries no channel), and the harness can chase their relay
-// copies, which are tagged by object id. Spaces this identity merely LEFT
-// (`left:`) are purged the same way but never recorded or chased.
+// ids in the ledger as well: other devices then refuse them by id. Spaces
+// this identity merely LEFT (`left:`) are purged the same way but never
+// recorded.
 
 import "core:encoding/json"
 import "core:fmt"
@@ -75,46 +67,19 @@ note_space_vanished_locked :: proc(object_id: string, entry: core.Vanish_Entry) 
 	g_store.vanish_pending[strings.clone(object_id)] = entry
 }
 
-/** Delete an object's change directory, checkpoint, bases and folded index (record mode: its record; the DAG stays). Returns files removed. */
-purge_object_files :: proc(object_id: string) -> int {
-	if object_id == "" || object_id == VANISH_LOG_ID do return 0
-	if strings.contains(object_id, "/") || strings.contains(object_id, "..") do return 0
-	if g_store.record_mode do return records_purge(object_id)
-	removed := purge_checkpoint(object_id) ? 1 : 0
-	bases := data_dir("bases", object_id)
-	if os.exists(bases) && os.remove_all(bases) == nil do removed += 1
-	if folded_purge(object_id) do removed += 1
-	dir_path, _ := filepath.join({g_store.root, object_id}, context.temp_allocator)
-	dir, derr := os.open(dir_path)
-	if derr != nil do return removed
-	files, ferr := os.read_dir(dir, -1, context.temp_allocator)
-	os.close(dir)
-	if ferr != nil do return removed
-	for f in files {
-		if os.remove(f.fullpath) == nil do removed += 1
-	}
-	_ = os.remove(dir_path) // succeeds once the directory is empty
-	return removed
-}
-
 /**
- * Delete the change files of every object the ledger says is vanished, by id
+ * Delete the record of every object the ledger says is vanished, by id
  * or by the space it lives in. Caller must hold the lock; runs after a load
  * so `states` is populated. Returns the number of objects reclaimed.
  */
 enforce_vanished_locked :: proc() -> int {
 	vanished := vanished_locked()
 	if len(vanished) == 0 do return 0
-	reclaimed := 0
-	if g_store.record_mode {
-		gone := make(map[string]bool, allocator = context.temp_allocator)
-		for object_id in vanished do if object_id != VANISH_LOG_ID do gone[object_id] = true
-		reclaimed += records_purge_all(gone)
-	}
+	gone := make(map[string]bool, allocator = context.temp_allocator)
+	for object_id in vanished do if object_id != VANISH_LOG_ID do gone[object_id] = true
+	reclaimed := records_purge_all(gone)
 	for object_id in vanished {
-		if !g_store.record_mode && purge_object_files(object_id) > 0 do reclaimed += 1
 		delete_key(&g_store.states, object_id)
-		delete_key(&g_store.bases, object_id)
 		delete_key(&g_store.records, object_id)
 	}
 	doomed := make([dynamic]string, context.temp_allocator)
@@ -125,9 +90,8 @@ enforce_vanished_locked :: proc() -> int {
 		note_space_vanished_locked(object_id, entry)
 	}
 	for object_id in doomed {
-		purge_object_files(object_id)
+		records_purge(object_id)
 		delete_key(&g_store.states, object_id)
-		delete_key(&g_store.bases, object_id)
 		delete_key(&g_store.records, object_id)
 		reclaimed += 1
 	}
@@ -146,9 +110,8 @@ enforce_vanished_touched_locked :: proc(touched: []string) {
 			if gone do note_space_vanished_locked(object_id, entry)
 		}
 		if !gone do continue
-		purge_object_files(object_id)
+		records_purge(object_id)
 		delete_key(&g_store.states, object_id)
-		delete_key(&g_store.bases, object_id)
 		delete_key(&g_store.records, object_id)
 	}
 }
@@ -156,7 +119,7 @@ enforce_vanished_touched_locked :: proc(touched: []string) {
 /**
  * Record every id in the ledger (one change) and purge them locally. The
  * ledger write goes through the normal commit path, so it syncs like any
- * other change. Returns the number of objects recorded.
+ * other edit. Returns the number of objects recorded.
  */
 vanish_objects :: proc(object_ids: []string) -> int {
 	exists := false
@@ -175,10 +138,10 @@ vanish_objects :: proc(object_ids: []string) -> int {
 		append(&accepted, object_id)
 	}
 	if len(accepted) == 0 do return 0
-	// Record mode: the harness announces each vanish in the object's stream
-	// (kind 1082); the space is read before the ledger commit purges the state.
+	// The harness announces each vanish in the object's stream (kind 1082);
+	// the space is read before the ledger commit purges the state.
 	spaces := make(map[string]string, allocator = context.temp_allocator)
-	if g_store.record_mode {
+	{
 		sync.lock(&g_store.mu)
 		ensure_loaded()
 		for object_id in accepted do if object_id in g_store.states do spaces[object_id] = strings.clone(record_space_of(g_store.states[object_id]), context.temp_allocator)
@@ -191,7 +154,7 @@ vanish_objects :: proc(object_ids: []string) -> int {
 		for object_id, space in spaces do records_journal_vanish_locked(object_id, space)
 		sync.unlock(&g_store.mu)
 	}
-	for object_id in accepted do purge_object_files(object_id)
+	for object_id in accepted do records_purge(object_id)
 	// The purged objects must leave `states` and the new ledger fields must be
 	// visible to import suppression: cheapest correct answer is a rebuild.
 	store_invalidate()
@@ -213,9 +176,8 @@ vanish_recorder_loop :: proc() {
 /**
  * Writes the ids the space rule purged into the ledger, outside the store
  * lock (loads find them; a commit cannot happen under the lock). Their
- * files and states are already gone, so this is one ledger change; the
- * ledger's own reload re-runs enforcement and the SSE wakes the harness's
- * relay chase. Returns how many ids it wrote; false when the write failed
+ * records and states are already gone, so this is one ledger change; the
+ * ledger's own reload re-runs enforcement. Returns how many ids it wrote; false when the write failed
  * (they stay pending for the next pass).
  */
 record_space_vanished :: proc() -> (recorded: int, ok: bool) {

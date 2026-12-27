@@ -1,23 +1,21 @@
 package glon
 
-// Record store mode (docs/state-objects.md "Record mode"), on with
-// GLON_RECORDS=1 and off by default. The store keeps one state record per
-// object instead of replaying its DAG:
+// The store's records (docs/state-objects.md "The daemon's store"), one per
+// object:
 //
 //   <data>/records/<bucket hex>/<objectId>.pb   canonical Record bytes
 //   <data>/journal/<stamp hex>-<objectId>.pb    one Patch per local write, until sent
 //   <data>/hlc                                  the hybrid clock's last stamp time
 //   <data>/devices.json                         author / device key -> stamp device index
-//   <data>/records/.converted                   conversion from the DAG is done
+//   <data>/records/.converted                   what was here before records is converted
 //
-// Every mutation still plans a core.Change; commit_change turns it into a
-// Patch of the entries it wrote (core.record_patch_for_change), merges it into
-// the record and writes journal entry, clock and record, each atomically.
-// Reads are record views. The first start converts every object from its
-// DAG once (record_convert_object, shared with the vault dry run); the DAG
-// files are never touched. The old sync routes refuse (records_sync_refused);
-// records sync through /api/records/* (records_sync.odin), which the
-// harness's recordsync.ts drives: journal out, patches and packs in.
+// Every mutation plans a core.Change; commit_change turns it into a Patch
+// of the entries it wrote (core.record_patch_for_change), merges it into the
+// record and writes journal entry, clock and record, each atomically. Reads
+// are record views. The first start converts a data folder written before
+// records (record_convert.odin). Records sync through /api/records/*
+// (records_sync.odin), which the harness's recordsync.ts drives: journal
+// out, patches and packs in.
 
 import "core:encoding/json"
 import "core:fmt"
@@ -27,12 +25,9 @@ import "core:slice"
 import "core:strconv"
 import "core:sync"
 import "core:strings"
-import "core:mem/virtual"
 import "../core"
 
-RECORDS_CONVERTED_MARKER :: ".converted"
-
-/** Record-mode state beside g_store; guarded by g_store.mu. */
+/** The records' state beside g_store; guarded by g_store.mu. */
 Records_State :: struct {
 	opened:  bool,
 	hlc:     core.Hlc,
@@ -41,19 +36,6 @@ Records_State :: struct {
 }
 
 g_records: Records_State
-
-/** Record mode: GLON_RECORDS=1, or a vault already converted (records/.converted)
- *  unless GLON_RECORDS=0 - a migrated vault must never fall back to the DAG by
- *  a restart that forgot the variable. */
-records_env :: proc(data_root := "") -> bool {
-	switch os.get_env("GLON_RECORDS", context.temp_allocator) {
-	case "1": return true
-	case "0": return false
-	}
-	if data_root == "" do return false
-	marker, _ := filepath.join({data_root, "records", ".converted"}, context.temp_allocator)
-	return os.exists(marker)
-}
 
 /** Forget the previous data root's record state (store_init). */
 records_reset :: proc() {
@@ -103,7 +85,6 @@ devices_load :: proc() {
 	}
 }
 
-@(private = "file")
 devices_save :: proc() -> bool {
 	obj := core.jobj()
 	for key, index in g_records.devices do obj[key] = json.Integer(i64(index))
@@ -208,7 +189,7 @@ records_load_all :: proc(alloc := context.allocator) {
 
 /**
  * Remove a vanished object's record and its unsent patches (the ledger's
- * own patch carries the vanish); its DAG files stay.
+ * own patch carries the vanish). Returns files removed.
  */
 records_purge :: proc(object_id: string) -> int {
 	gone := make(map[string]bool, allocator = context.temp_allocator)
@@ -223,7 +204,7 @@ records_purge :: proc(object_id: string) -> int {
 records_purge_all :: proc(gone: map[string]bool) -> int {
 	removed := 0
 	for object_id in gone {
-		if object_id_safe(object_id) && os.remove(record_path(object_id)) == nil do removed += 1
+		if object_id != VANISH_LOG_ID && object_id_safe(object_id) && os.remove(record_path(object_id)) == nil do removed += 1
 	}
 	dir, err := os.open(journal_root())
 	if err != nil do return removed
@@ -294,76 +275,7 @@ journal_recover :: proc() {
 	}
 }
 
-// ── Open and convert ────────────────────────────────────────────────
-
-/**
- * Convert every object held as a DAG into a record, once. Objects that
- * fail to convert are listed in the marker and the log (they fail the DAG
- * load as well, so neither mode shows them).
- */
-@(private = "file")
-records_convert_all :: proc() {
-	scratch: virtual.Arena
-	if virtual.arena_init_growing(&scratch) != nil {
-		fmt.eprintfln("[records] conversion: no memory")
-		return
-	}
-	defer virtual.arena_destroy(&scratch)
-	ids := make(map[string]bool, allocator = context.temp_allocator)
-	if dir, derr := os.open(g_store.root); derr == nil {
-		entries, eerr := os.read_dir(dir, -1, context.temp_allocator)
-		os.close(dir)
-		if eerr == nil {
-			for e in entries do if e.type == .Directory && !strings.has_prefix(e.name, ".") do ids[e.name] = true
-		}
-	}
-	for id in checkpointed_object_ids() do ids[id] = true
-	for id in based_object_ids() do ids[id] = true
-	sorted := make([dynamic]string, 0, len(ids), context.temp_allocator)
-	for id in ids do append(&sorted, id)
-	slice.sort(sorted[:])
-
-	converted := 0
-	failed := make([dynamic]json.Value, context.temp_allocator)
-	{
-		outer_temp := context.temp_allocator
-		context.temp_allocator = virtual.arena_allocator(&scratch)
-		for id in sorted {
-			mark := virtual.arena_temp_begin(&scratch)
-			r, err := record_convert_object(id, &g_records.devices, context.temp_allocator)
-			switch {
-			case err == "nothing held":
-			case err != "":
-				fmt.eprintfln("[records] %s not converted: %s", id, err)
-				append(&failed, json.String(strings.clone(id, outer_temp)))
-			case:
-				hlc_observe_record(r)
-				if record_write(r) {
-					converted += 1
-				} else {
-					fmt.eprintfln("[records] %s: cannot write record", id)
-					append(&failed, json.String(strings.clone(id, outer_temp)))
-				}
-			}
-			virtual.arena_temp_end(mark)
-		}
-	}
-	devices_save()
-	hlc_save()
-	marker := core.jobj()
-	marker["at"] = json.Integer(unix_ms())
-	marker["converted"] = json.Integer(i64(converted))
-	marker["failed"] = json.Array(failed)
-	out, _ := json.marshal(json.Object(marker), allocator = context.temp_allocator)
-	marker_path, _ := filepath.join({records_root(), RECORDS_CONVERTED_MARKER}, context.temp_allocator)
-	if !write_file_durable(marker_path, out) do fmt.eprintfln("[records] cannot write %s", marker_path)
-	fmt.eprintfln("[records] converted %d object(s) from the DAG, %d failed", converted, len(failed))
-}
-
-records_converted :: proc() -> bool {
-	path, _ := filepath.join({records_root(), RECORDS_CONVERTED_MARKER}, context.temp_allocator)
-	return os.exists(path)
-}
+// ── Open ────────────────────────────────────────────────────────────
 
 /** Device table, clock, first conversion, journal recovery. Caller holds the lock. */
 records_open :: proc() {
@@ -374,7 +286,7 @@ records_open :: proc() {
 	os.make_directory(journal_root())
 	devices_load()
 	hlc_load()
-	if !records_converted() do records_convert_all()
+	if !os.exists(records_marker()) do records_convert_all()
 	before := len(g_records.devices)
 	g_records.local = device_index(device_id())
 	if len(g_records.devices) != before && !devices_save() do fmt.eprintfln("[records] cannot write devices.json")
@@ -383,19 +295,24 @@ records_open :: proc() {
 
 // ── Commit ──────────────────────────────────────────────────────────
 
+/** Journal one patch under `stamp` (its place in the send order). */
+journal_write :: proc(stamp: u64, p: core.Patch) -> bool {
+	name := fmt.tprintf("%016x-%s.pb", stamp, p.object_id)
+	path, _ := filepath.join({journal_root(), name}, context.temp_allocator)
+	os.make_directory(journal_root())
+	return write_file_durable(path, core.patch_encode(p, context.temp_allocator))
+}
+
 /**
- * commit_change in record mode: the change's patch (stamped now on this
- * device) goes to the journal, then the clock, then the merged record -
- * each written atomically; a crash between journal and record is repaired
- * by journal_recover. Returns the change's content address, as DAG mode.
+ * Commit a planned change: its patch (stamped now on this device) goes to the
+ * journal, then the clock, then the merged record - each written atomically;
+ * a crash between journal and record is repaired by journal_recover.
  */
-records_commit_change :: proc(c: ^core.Change) -> (string, bool) {
-	hashed := core.encode_change(c^, for_hashing = true, allocator = context.temp_allocator)
-	digest := core.sha256(hashed)
-	c.id = make([]byte, 32, context.temp_allocator)
-	copy(c.id, digest[:])
-	hex_str := core.hex_id(c.id, context.temp_allocator)
-	if !object_id_safe(c.object_id) do return "", false
+commit_change :: proc(c: ^core.Change) -> bool {
+	if !object_id_safe(c.object_id) do return false
+	// Its content address: names the layout blocks the change creates.
+	digest := core.sha256(core.encode_change(c^, for_hashing = true, allocator = context.temp_allocator))
+	c.id = slice.clone(digest[:], context.temp_allocator)
 
 	sync.lock(&g_store.mu)
 	defer sync.unlock(&g_store.mu)
@@ -404,42 +321,21 @@ records_commit_change :: proc(c: ^core.Change) -> (string, bool) {
 	wall := c.timestamp > 0 ? c.timestamp : unix_ms()
 	stamp := core.Stamp{time = core.hlc_now(&g_records.hlc, wall), device = g_records.local}
 	p, ok := core.record_patch_for_change(has ? &current : nil, c, stamp)
-	if !ok do return "", false
-	if len(p.entries) == 0 do return strings.clone(hex_str), true
+	if !ok do return false
+	if len(p.entries) == 0 do return true
 	start := current
 	if !has do start = core.Record{object_id = c.object_id}
 	merged, mok := core.record_apply_patch(start, p, context.temp_allocator)
-	if !mok do return "", false
-
-	name := fmt.tprintf("%016x-%s.pb", stamp.time, c.object_id)
-	journal, _ := filepath.join({journal_root(), name}, context.temp_allocator)
-	os.make_directory(journal_root())
-	if !write_file_durable(journal, core.patch_encode(p, context.temp_allocator)) do return "", false
-	if !hlc_save() do return "", false
-	if !record_write(merged) do return "", false
-	if g_store.dirty == nil do g_store.dirty = make(map[string]bool)
-	if c.object_id not_in g_store.dirty do g_store.dirty[strings.clone(c.object_id)] = true
-	return strings.clone(hex_str), true
+	if !mok || !journal_write(stamp.time, p) || !hlc_save() || !record_write(merged) do return false
+	store_mark_dirty_locked(c.object_id)
+	return true
 }
 
-// ── Offline only ────────────────────────────────────────────────────
-
-/** Record mode does not speak the old sync protocol (changes, bases, checkpoints, digest). */
-records_sync_refused :: proc(path: string) -> bool {
-	if !g_store.record_mode do return false
-	for prefix in ([]string{"/api/changes", "/api/bases", "/api/checkpoints", "/api/sync/"}) {
-		if strings.has_prefix(path, prefix) do return true
-	}
-	return false
-}
+// ── CLI ─────────────────────────────────────────────────────────────
 
 /** `glon-odin journal`: one line per unsent patch, in write order. */
 cli_journal :: proc() {
-	if !g_store.record_mode {
-		fmt.eprintln("journal: record mode only (GLON_RECORDS=1)")
-		os.exit(1)
-	}
-	with_states(proc(_: map[string]^core.Object_State, _: rawptr) {}) // opens (on first start: converts) the records
+	with_states(proc(_: map[string]^core.Object_State, _: rawptr) {}) // opens the records
 	for item in records_journal_list() {
 		fmt.printfln("%s %s entries=%d", item.name, item.patch.object_id, len(item.patch.entries))
 	}

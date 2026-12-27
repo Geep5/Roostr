@@ -1,9 +1,9 @@
 package glon
 
-// Record-mode sync routes (docs/state-objects.md "Device flows"): the
+// Record sync routes (docs/state-objects.md "Device flows"): the
 // harness (harness/src/recordsync.ts) carries patches, vanishes and packs
 // between this store and the relay; the daemon owns records, journal,
-// clock and per-stream cursors. All answer 409 outside record mode.
+// clock and per-stream cursors.
 //
 //   GET  /api/records/status                 {records, device, hlc, journal}
 //   GET  /api/records/journal                unsent patches and vanishes, in write order
@@ -20,7 +20,7 @@ package glon
 // every object whose space is none of the listed shared spaces).
 //
 // An object's space: a channel is its own, anything else its `channel`
-// field ("" = personal), as harness/src/nostrsync.ts loadSpaceMap.
+// field ("" = personal), as harness/src/shared-spaces.ts loadSpaceMap.
 
 import "core:encoding/base64"
 import "core:encoding/json"
@@ -149,10 +149,10 @@ vanish_ledger_save :: proc(ledger: map[string]i64) -> bool {
 /**
  * A local vanish for the harness to announce (kind 1082) in the object's
  * stream: `<stamp hex>-<objectId>.vanish` holding the space id. The record
- * itself goes through purge_object_files. Caller holds the lock.
+ * itself goes through records_purge. Caller holds the lock.
  */
 records_journal_vanish_locked :: proc(object_id: string, space: string) {
-	if !g_store.record_mode || !object_id_safe(object_id) do return
+	if !object_id_safe(object_id) do return
 	stamp := core.hlc_now(&g_records.hlc, unix_ms())
 	hlc_save()
 	name := fmt.tprintf("%016x-%s%s", stamp, object_id, JOURNAL_VANISH_SUFFIX)
@@ -256,8 +256,7 @@ merge_into_locked :: proc(incoming: core.Record, written: ^map[string]core.Recor
 	if !record_write(merged) do return false, false
 	written[merged.object_id] = merged
 	hlc_observe_record(merged)
-	if g_store.dirty == nil do g_store.dirty = make(map[string]bool)
-	if incoming.object_id not_in g_store.dirty do g_store.dirty[strings.clone(incoming.object_id)] = true
+	store_mark_dirty_locked(incoming.object_id)
 	return true, true
 }
 
@@ -330,7 +329,7 @@ handle_records_apply :: proc(sock: net.TCP_Socket, body: []byte) {
 				ledger[strings.clone(string(id), context.temp_allocator)] = now
 				ledger_changed = true
 			}
-			if purge_object_files(string(id)) > 0 || string(id) in g_store.states do vanished_now += 1
+			if records_purge(string(id)) > 0 || string(id) in g_store.states do vanished_now += 1
 			delete_key(&g_store.states, string(id))
 			delete_key(&g_store.records, string(id))
 			append(&touched, string(id))
@@ -549,10 +548,6 @@ handle_records_cursors_post :: proc(sock: net.TCP_Socket, body: []byte) {
 /** The /api/records/ routes; false when `req` is none of them. */
 records_route :: proc(sock: net.TCP_Socket, req: Request) -> bool {
 	if !strings.has_prefix(req.path, "/api/records/") do return false
-	if !g_store.record_mode {
-		respond_error(sock, "record mode only (GLON_RECORDS=1)", "409 Conflict")
-		return true
-	}
 	switch {
 	case req.method == "GET" && req.path == "/api/records/status":
 		sync.lock(&g_store.mu)

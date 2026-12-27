@@ -22,7 +22,6 @@ make_change :: proc(object_id: string, ops: []core.Operation, author := "glon-od
 	c.object_id = object_id
 	c.ops = make([dynamic]core.Operation, context.temp_allocator)
 	append(&c.ops, ..ops)
-	c.parent_ids = object_heads(object_id)
 	c.timestamp = unix_ms()
 	c.author = author
 	return c
@@ -30,9 +29,9 @@ make_change :: proc(object_id: string, ops: []core.Operation, author := "glon-od
 
 commit_ops :: proc(object_id: string, ops: []core.Operation) -> bool {
 	c := make_change(object_id, ops)
-	_, ok := commit_change(&c)
-	if ok do sse_broadcast(object_id)
-	return ok
+	if !commit_change(&c) do return false
+	sse_broadcast(object_id)
+	return true
 }
 
 // Planning happens under the store lock; only request-owned plans escape it.
@@ -84,11 +83,9 @@ device_id :: proc() -> string {
 
 native_commit_plan :: proc(plan: ^core.Mutation_Plan, create_channel := false) -> bool {
  for &change, index in plan.changes {
-  change.parent_ids = object_heads(change.object_id)
   // Preserve the native change author; chat attribution is an explicit planner input.
   change.author = "glon-odin"
-  _, ok := commit_change(&change)
-  if !ok do return false
+  if !commit_change(&change) do return false
   sse_broadcast(change.object_id)
   if create_channel && index == 0 do channel_key_set(change.object_id, 1)
  }

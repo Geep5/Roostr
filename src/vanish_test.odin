@@ -2,7 +2,7 @@ package glon
 
 // A vanished space takes everything in it, on every load: objects this
 // replica already held, objects that land afterwards (an import or a peer
-// that had not heard), and later changes that no longer carry the channel.
+// that had not heard), and later edits that no longer carry the channel.
 // System objects (no channel) and other spaces are untouched; a space this
 // identity merely left is purged here but never recorded for the relays.
 // Runs inside store_durability_contract: the store is one global.
@@ -10,7 +10,6 @@ package glon
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
 import "core:strings"
 import "core:testing"
 import "../core"
@@ -25,8 +24,7 @@ plant :: proc(t: ^testing.T, object_id, type_key, channel: string) {
 	if type_key != "" do append(&c.ops, core.Operation{kind = .Object_Create, type_key = type_key})
 	append(&c.ops, core.Operation{kind = .Field_Set, key = "name", value = core.string_value(object_id)})
 	if channel != "" do append(&c.ops, core.Operation{kind = .Field_Set, key = "channel", value = core.string_value(channel)})
-	_, ok := commit_change(&c)
-	testing.expectf(t, ok, "commit %s", object_id)
+	testing.expectf(t, commit_change(&c), "commit %s", object_id)
 }
 
 @(private = "file")
@@ -44,9 +42,8 @@ loaded :: proc(object_id: string) -> bool {
 }
 
 @(private = "file")
-on_disk :: proc(root, object_id: string) -> bool {
-	dir, _ := filepath.join({root, "changes", object_id}, context.temp_allocator)
-	return os.exists(dir)
+on_disk :: proc(object_id: string) -> bool {
+	return os.exists(record_path(object_id))
 }
 
 @(private = "file")
@@ -59,8 +56,7 @@ plan_error :: proc(action: string, fields: ..[2]string) -> string {
 }
 
 space_vanish_contract :: proc(t: ^testing.T) {
-	root := fmt.aprintf("%s/glon-vanish-%d", os.temp_directory(context.temp_allocator), unix_ms())
-	os.make_directory(root)
+	root := test_root("vanish")
 	defer os.remove_all(root)
 	store_init(root)
 	store_invalidate()
@@ -78,15 +74,15 @@ space_vanish_contract :: proc(t: ^testing.T) {
 	gone := vanished_ids()
 	testing.expect(t, "s1" in gone && "n1" in gone, "the space and the object in it are vanished")
 	testing.expect(t, "sys" not_in gone && "n2" not_in gone, "system objects and other spaces stay")
-	testing.expect(t, !loaded("n1") && !on_disk(root, "n1"), "the object in the vanished space is purged")
-	testing.expect(t, loaded("sys") && loaded("n2") && on_disk(root, "sys"), "system objects and other spaces are untouched")
+	testing.expect(t, !loaded("n1") && !on_disk("n1"), "the object in the vanished space is purged")
+	testing.expect(t, loaded("sys") && loaded("n2") && on_disk("sys"), "system objects and other spaces are untouched")
 
 	// ── An object that arrives after the space vanished ────────────
 	plant(t, "late-1", "note", "s1")
-	testing.expect(t, !loaded("late-1") && !on_disk(root, "late-1"), "an object landing in a vanished space is dropped")
+	testing.expect(t, !loaded("late-1") && !on_disk("late-1"), "an object landing in a vanished space is dropped")
 	// Its later change no longer names the space; the id alone refuses it.
 	plant(t, "n1", "", "")
-	testing.expect(t, !loaded("n1") && !on_disk(root, "n1"), "a channel-less change for a purged object is dropped")
+	testing.expect(t, !loaded("n1") && !on_disk("n1"), "a channel-less change for a purged object is dropped")
 
 	// ── The rule's ids join the ledger, so every device refuses them ─
 	recorded, ok := record_space_vanished()
@@ -101,7 +97,7 @@ space_vanish_contract :: proc(t: ^testing.T) {
 	testing.expect(t, commit_ops(VANISH_LOG_ID, leave[:]))
 	gone = vanished_ids()
 	testing.expect(t, gone["s3"].left, "a left space is marked left")
-	testing.expect(t, !loaded("n3") && !on_disk(root, "n3"), "objects of a left space leave this replica")
+	testing.expect(t, !loaded("n3") && !on_disk("n3"), "objects of a left space leave this replica")
 	testing.expect(t, "n3" not_in g_store.vanish_pending, "a left space's objects are never recorded for deletion")
 	recorded, ok = record_space_vanished()
 	testing.expect(t, ok && recorded == 0)

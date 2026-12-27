@@ -47,13 +47,12 @@ device_record_contract :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.holding, "full")
 	testing.expect_value(t, r.percent, 100)
 	testing.expect(t, r.seen > 0, "last_seen set")
-	head := object_heads(r.id)
-	testing.expect_value(t, len(head), 1)
 
-	// Within the cadence nothing is due: the head stays where it was.
+	// Within the cadence nothing is due: no second patch.
+	written := len(records_journal_list())
+	testing.expect(t, written > 0)
 	device_record_write()
-	again := object_heads(r.id)
-	testing.expect(t, len(again) == 1 && len(head) == 1 && string(again[0]) == string(head[0]), "no second write within DEVICE_SEEN_MS")
+	testing.expect_value(t, len(records_journal_list()), written)
 }
 
 @(test)

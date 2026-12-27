@@ -1,10 +1,10 @@
 package glon
 
-// `glon-odin records-check`: an offline dry run of the record conversion
-// (docs/state-objects.md "Migration") over the whole store at GLON_DATA.
-// Every object is loaded and replayed as the store does, converted to a
-// record, viewed back and compared with today's state. Read-only, no
-// network; prints a report.
+// `glon-odin records-check`: an offline dry run of the upgrade from before
+// records (record_convert.odin, docs/state-objects.md "Upgrading an older
+// store") over the data folder at GLON_DATA. Every object is replayed,
+// converted to a record, viewed back and compared with the replayed state.
+// Read-only, no network; prints a report.
 
 import "base:runtime"
 import "core:encoding/hex"
@@ -146,41 +146,6 @@ diff_states :: proc(want, got: json.Value, out: ^[dynamic][2]string) {
 	}
 }
 
-@(private = "file")
-history_file_bytes :: proc(src: ^Record_Source, object_id: string) -> int {
-	total := 0
-	for raw in src.holdings.raw do total += len(raw)
-	for b in src.holdings.bases do total += len(b.bytes)
-	if src.holdings.legacy != nil {
-		if info, err := os.stat(checkpoint_path(object_id), context.temp_allocator); err == nil do total += int(info.size)
-	}
-	return total
-}
-
-/** Object ids the store loads: change directories, then checkpoint- or base-only objects. Sorted. */
-@(private = "file")
-store_object_ids :: proc(allocator: runtime.Allocator) -> [dynamic]string {
-	seen := make(map[string]bool, allocator = allocator)
-	out := make([dynamic]string, allocator)
-	add :: proc(seen: ^map[string]bool, out: ^[dynamic]string, id: string, allocator: runtime.Allocator) {
-		if id in seen^ do return
-		owned := strings.clone(id, allocator)
-		seen[owned] = true
-		append(out, owned)
-	}
-	if dir, err := os.open(g_store.root); err == nil {
-		entries, eerr := os.read_dir(dir, -1, context.temp_allocator)
-		os.close(dir)
-		if eerr == nil {
-			for e in entries do if e.type == .Directory && !strings.has_prefix(e.name, ".") do add(&seen, &out, e.name, allocator)
-		}
-	}
-	for id in checkpointed_object_ids() do add(&seen, &out, id, allocator)
-	for id in based_object_ids() do add(&seen, &out, id, allocator)
-	slice.sort(out[:])
-	return out
-}
-
 /** `only` != "": check that one object and print today's state, the view and the record. */
 cli_records_check :: proc(only: string = "") {
 	started := time.tick_now()
@@ -200,7 +165,7 @@ cli_records_check :: proc(only: string = "") {
 		free_all(context.temp_allocator)
 	}
 
-	ids := store_object_ids(persist)
+	ids := old_object_ids(persist)
 	if only != "" {
 		clear(&ids)
 		append(&ids, only)
@@ -255,7 +220,7 @@ cli_records_check :: proc(only: string = "") {
 			continue
 		}
 		c.checked += 1
-		c.history_bytes += history_file_bytes(&src, id)
+		c.history_bytes += src.holdings.bytes
 		label := fmt.tprintf("%s (%s)", id, today.type_key)
 
 		state, writers, wok := record_source_writers(&src, scratch)

@@ -4,8 +4,7 @@ package glon
 //
 // The private key is generated on first access and NEVER leaves this
 // file except through the explicit export endpoint (nsec/hex for the
-// settings UI). Relays are the user's write/read set for the upcoming
-// nostr sync.
+// settings UI). Relays are the user's write/read set for sync.
 
 import "core:os"
 import "core:sync"
@@ -90,10 +89,68 @@ nostr_ensure :: proc(allocator := context.temp_allocator) -> Nostr_Settings {
 bech32_encode :: core.bech32_encode
 bech32_decode :: core.bech32_decode
 
-/** mutate action: nostr_key_import {key: "nsec1…" | 64-hex}. Replaces the identity.
-   On an actual key change the vault is archived and replay restarts from zero:
-   the old identity's objects must not leak into the new one, and the sync
-   cursor has to rewind so relay history re-imports against the new key. */
+// Called before replacing the private identity, while g_nostr_mu is held.
+// Freeze locally owned entries to their old owner before clearing the cached
+// local identity, so a newly loaded signer cannot inherit ownership by accident.
+shared_forget_local_identity :: proc(preserve_owner := true) -> bool {
+	sync.lock(&g_keys_mu)
+	defer sync.unlock(&g_keys_mu)
+	keyring := channel_keys_read()
+	root, ok := keyring.(json.Object)
+	if !ok do return true
+	owner := core.json_str(keyring, "localPubkey")
+	identity := nostr_read() // caller holds g_nostr_mu
+	raw, valid_identity := hex.decode(transmute([]byte)identity.privkey_hex, context.temp_allocator)
+	valid_owner := valid_identity && len(raw) == 32 && core.is_hex_pubkey(owner)
+	if valid_owner {
+		digest := core.sha256(raw)
+		valid_owner = core.json_str(keyring, "localIdentityHash") == string(hex.encode(digest[:], context.temp_allocator))
+	}
+	if channels, present := core.json_field(keyring, "channels"); present && preserve_owner {
+		if entries, valid := channels.(json.Object); valid {
+			for _, entry in entries {
+				if obj, valid := entry.(json.Object); valid && core.json_str(entry, "owner") == "" {
+					// Without a binding, changing identities would silently grant
+					// the next signer ownership of existing local spaces.
+					if !valid_owner do return false
+					obj["owner"] = json.String(owner)
+				}
+			}
+		}
+	}
+	delete_key(&root, "localPubkey")
+	delete_key(&root, "localIdentityHash")
+	return os.write_entire_file(channel_keys_path(), core.marshal(json.Object(root)), perm = {.Read_User, .Write_User}) == nil
+}
+
+/** What in the data folder belongs to one identity: its objects (and the files they were converted from), sync state and keys. */
+IDENTITY_FILES :: []string {
+	"records", "journal", "hlc", "devices.json", "record-cursors.json", "record-vanished.json",
+	"changes", "bases", "checkpoints", "folded", "archive", "sync-state.json",
+	"nostr.json", "channel-keys.json", "space-keys-sync.json", "join-requests.json",
+}
+
+/**
+ * Park everything of the current identity in <data>/<prefix>-<ms>/ and empty
+ * the store: the next identity starts from nothing, so none of the old one's
+ * objects can go out under its key. Returns the folder.
+ */
+identity_archive :: proc(prefix: string) -> string {
+	sync.lock(&g_store.mu)
+	defer sync.unlock(&g_store.mu)
+	arch := fmt.tprintf("%s/%s-%d", g_store.data_root, prefix, unix_ms())
+	os.make_directory(arch)
+	for n in IDENTITY_FILES do os.rename(fmt.tprintf("%s/%s", g_store.data_root, n), fmt.tprintf("%s/%s", arch, n)) // absent files are a no-op
+	records_reset()
+	for id in g_store.vanish_pending do delete(id)
+	clear(&g_store.vanish_pending)
+	g_store.valid = false
+	return arch
+}
+
+/** mutate action: nostr_key_import {key: "nsec1…" | 64-hex}. Replaces the identity;
+   on an actual key change the old one's vault is archived first (identity_archive),
+   and sync loads the new one's from the relays. */
 mutate_key_import :: proc(sock: net.TCP_Socket, parsed: json.Value) {
 	raw := strings.trim_space(core.json_str(parsed, "key"))
 	priv_hex := ""
@@ -122,17 +179,7 @@ mutate_key_import :: proc(sock: net.TCP_Socket, parsed: json.Value) {
 			respond_error(sock, "could not invalidate previous identity authority", "500 Internal Server Error")
 			return
 		}
-		root := g_store.data_root
-		arch := fmt.tprintf("%s/import-%d", root, unix_ms())
-		os.make_directory(arch)
-		names := []string{"changes", "nostr.json", "sync-state.json", "channel-keys.json"}
-		for n in names {
-			from := fmt.tprintf("%s/%s", root, n)
-			to := fmt.tprintf("%s/%s", arch, n)
-			os.rename(from, to) // absent files are a no-op
-		}
-		os.make_directory(fmt.tprintf("%s/changes", root))
-		store_invalidate()
+		identity_archive("import")
 		s = nostr_read() // archived along with the vault; re-read the fresh file
 	}
 	s.privkey_hex = priv_hex
@@ -143,10 +190,10 @@ mutate_key_import :: proc(sock: net.TCP_Socket, parsed: json.Value) {
 }
 
 /**
- * mutate action: identity_logout — park the identity and every
- * identity-bound artifact in <data>/logout-<ms>/, then invalidate the
- * store. The next access generates a fresh key over an empty vault;
- * the relays still hold the old identity's encrypted history.
+ * mutate action: identity_logout — park the identity and its vault in
+ * <data>/logout-<ms>/ (identity_archive). The next access generates a fresh
+ * key over an empty vault; the relays still hold the old identity's
+ * encrypted objects.
  */
 mutate_identity_logout :: proc(sock: net.TCP_Socket) {
 	sync.lock(&g_nostr_mu)
@@ -155,20 +202,10 @@ mutate_identity_logout :: proc(sock: net.TCP_Socket) {
 		respond_error(sock, "could not invalidate previous identity authority", "500 Internal Server Error")
 		return
 	}
-	root := g_store.data_root
-	arch := fmt.tprintf("%s/logout-%d", root, unix_ms())
-	os.make_directory(arch)
-	names := []string{"changes", "nostr.json", "sync-state.json", "channel-keys.json"}
-	for n in names {
-		from := fmt.tprintf("%s/%s", root, n)
-		to := fmt.tprintf("%s/%s", arch, n)
-		os.rename(from, to) // absent files are a no-op
-	}
-	os.make_directory(fmt.tprintf("%s/changes", root))
-	store_invalidate()
+	arch := identity_archive("logout")
 	o := core.jobj()
 	o["ok"] = json.Boolean(true)
-	o["archived"] = json.String(strings.clone(arch, context.temp_allocator))
+	o["archived"] = json.String(arch)
 	respond_json(sock, json.Object(o))
 }
 
@@ -205,9 +242,8 @@ handle_settings :: proc(sock: net.TCP_Socket) {
 	o["authorId"] = json.String(author_id())
 	// Settings marks this daemon's record "(this device)" (core/device.odin).
 	o["deviceId"] = json.String(device_id())
-	// Damaged changes must be visible, not just logged: sync can refetch a
-	// content-addressed change, but only if someone knows one went missing.
-	o["quarantinedChanges"] = json.Integer(i64(g_store.quarantined))
+	// Damaged records must be visible, not just logged.
+	o["quarantinedRecords"] = json.Integer(i64(g_store.quarantined))
 	respond_json(sock, json.Object(o))
 }
 

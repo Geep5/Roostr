@@ -3,14 +3,11 @@ package glon
 // glon-odin — the glon notes substrate on Odin.
 //
 //   glon-odin serve [port]     HTTP API + SSE (default 7333)
-//   glon-odin list             object summaries from the DAG
+//   glon-odin list             object summaries
 //   glon-odin dump <objectId>  computed state as JSON (parity testing)
-//   glon-odin records-check [objectId]  offline dry run of the record conversion
-//   glon-odin journal          record mode: the unsent patches
+//   glon-odin records-check [objectId]  offline dry run of converting a store from before records
+//   glon-odin journal          the unsent patches
 //   glon-odin pass install <extension-id>  register Roostr Ext's native host with Chrome
-//
-// GLON_RECORDS=1 runs the record store (src/records.odin), synced by the
-// harness through /api/records/* (src/records_sync.odin).
 
 import "core:os"
 import "core:fmt"
@@ -36,7 +33,7 @@ main :: proc() {
 		home := os.get_env_alloc("HOME", context.allocator)
 		data_root, _ = filepath.join({home, ".glon"})
 	}
-	store_init(data_root, records = records_env(data_root))
+	store_init(data_root)
 
 	args := os.args
 	cmd := len(args) > 1 ? args[1] : "serve"
@@ -74,15 +71,6 @@ main :: proc() {
 		port := 7333
 		if len(args) > 2 {
 			if p, ok := strconv.parse_int(args[2]); ok do port = p
-		}
-		// Before the first load: the archive becomes the folded index, and
-		// retention applies to bases held under an older policy. Record mode
-		// leaves the DAG files as they are.
-		if g_store.record_mode {
-			fmt.eprintln("[glon-odin] record mode (GLON_RECORDS=1): legacy sync routes refuse; records sync via /api/records/*")
-		} else {
-			migrate_archive()
-			retain_all_bases()
 		}
 		bootstrap_space_defaults()
 		serve(port)

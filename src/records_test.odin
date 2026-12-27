@@ -1,8 +1,8 @@
 package glon
 
-// Record mode (GLON_RECORDS=1, src/records.odin): every mutation turns into
-// a patch on the object's record, and the record's view is the object the
-// DAG would show after the same changes. Also: conversion on first start,
+// The store on records (src/records.odin): every mutation turns into a patch
+// on the object's record, and the record's view is the object a replay of
+// the same changes shows. Also: conversion on first start,
 // persistence across restarts, the journal, the hybrid clock, per-device
 // directory counters and per-participant entries. Runs inside
 // store_durability_contract: the store is one global.
@@ -30,16 +30,18 @@ twin_make :: proc() -> Twin {
 	return Twin{changes = make([dynamic]core.Change, context.temp_allocator), heads = make(map[string][]byte, allocator = context.temp_allocator), retyped = make(map[string]bool, allocator = context.temp_allocator)}
 }
 
-@(private = "file")
-twin_commit :: proc(t: ^testing.T, tw: ^Twin, change: ^core.Change) -> bool {
+twin_commit :: proc(t: ^testing.T, tw: ^Twin, change: ^core.Change, old := false) -> bool {
 	change.parent_ids = make([dynamic][]byte, context.temp_allocator)
 	if head, ok := tw.heads[change.object_id]; ok {
 		append(&change.parent_ids, head)
 		for op in change.ops do if op.kind == .Object_Create do tw.retyped[change.object_id] = true
 	}
-	_, ok := commit_change(change)
-	testing.expectf(t, ok, "commit on %s", change.object_id)
-	if !ok do return false
+	if old {
+		old_change_write(t, change, local = true, published = true)
+	} else if !commit_change(change) {
+		testing.expectf(t, false, "commit on %s", change.object_id)
+		return false
+	}
 	append(&tw.changes, change^)
 	tw.heads[strings.clone(change.object_id, context.temp_allocator)] = change.id
 	return true
@@ -189,14 +191,12 @@ value_json :: proc(kind: string, v: json.Value) -> json.Value {
 }
 
 records_contract :: proc(t: ^testing.T) {
-	root := fmt.aprintf("%s/glon-records-%d", os.temp_directory(context.temp_allocator), unix_ms())
-	os.make_directory(root)
+	root := test_root("records")
 	defer os.remove_all(root)
 
 	// ── Conversion on first start ─────────────────────────────────
-	// A DAG-mode vault: two objects, one edited twice.
+	// A data folder from before records: two objects, one edited twice.
 	store_init(root)
-	store_invalidate()
 	dag := twin_make()
 	for spec in ([][3]string{{"conv-a", "note", "first"}, {"conv-b", "task", "b"}}) {
 		c: core.Change
@@ -205,7 +205,7 @@ records_contract :: proc(t: ^testing.T) {
 		c.author = "author-a"
 		c.ops = make([dynamic]core.Operation, context.temp_allocator)
 		append(&c.ops, core.Operation{kind = .Object_Create, type_key = spec[1]}, core.Operation{kind = .Field_Set, key = "name", value = core.string_value(spec[2])})
-		twin_commit(t, &dag, &c)
+		twin_commit(t, &dag, &c, old = true)
 	}
 	edit: core.Change
 	edit.object_id = "conv-a"
@@ -214,19 +214,13 @@ records_contract :: proc(t: ^testing.T) {
 	edit.ops = make([dynamic]core.Operation, context.temp_allocator)
 	append(&edit.ops, core.Operation{kind = .Field_Set, key = "name", value = core.string_value("second")})
 	append(&edit.ops, core.Operation{kind = .Block_Add, block = core.Block{id = "p1", content = {kind = .Text, text = {text = "para"}}}})
-	twin_commit(t, &dag, &edit)
-	dag_before := all_objects_json()
+	twin_commit(t, &dag, &edit, old = true)
 	changes_dir, _ := filepath.join({root, "changes"}, context.temp_allocator)
 	dag_files := file_count(changes_dir)
 
-	store_init(root, records = true)
 	store_invalidate()
-	converted := all_objects_json()
-	for id, want in dag_before {
-		got, ok := converted[id]
-		testing.expectf(t, ok && got == want, "converted %s\n record: %s\n    dag: %s", id, got, want)
-	}
-	testing.expect(t, records_converted(), "conversion is marked done")
+	expect_all_same(t, &dag, "converted")
+	testing.expect(t, os.exists(records_marker()), "conversion is marked done")
 	testing.expect_value(t, file_count(changes_dir), dag_files) // the DAG is untouched
 	rec_a, has_a := record_of("conv-a")
 	testing.expect(t, has_a, "conv-a has a record on disk")
@@ -235,13 +229,12 @@ records_contract :: proc(t: ^testing.T) {
 	testing.expect(t, name_entry.stamp.device == g_records.devices["author-b"] && name_entry.stamp.device != 0, "the stamp's device is the last writer")
 	testing.expect(t, "author-a" in g_records.devices && device_id() in g_records.devices, "the device table holds every author and this device")
 	testing.expect(t, g_records.hlc.last >= name_entry.stamp.time, "the clock is past every converted stamp")
-	marker_path, _ := filepath.join({root, "records", RECORDS_CONVERTED_MARKER}, context.temp_allocator)
-	marker_before, _ := os.read_entire_file(marker_path, context.temp_allocator)
+	marker_before, _ := os.read_entire_file(records_marker(), context.temp_allocator)
 	// A second start reads records, never converts again.
-	store_init(root, records = true)
+	store_init(root)
 	store_invalidate()
 	_ = all_objects_json()
-	marker_after, _ := os.read_entire_file(marker_path, context.temp_allocator)
+	marker_after, _ := os.read_entire_file(records_marker(), context.temp_allocator)
 	testing.expect(t, string(marker_before) == string(marker_after), "conversion runs once")
 
 	// ── Mutations: the record shows what the DAG shows ────────────
@@ -450,7 +443,7 @@ records_contract :: proc(t: ^testing.T) {
 	// ── Restart: the same objects; the clock only moves forward ────
 	before := all_objects_json()
 	clock := g_records.hlc.last
-	store_init(root, records = true)
+	store_init(root)
 	store_invalidate()
 	after := all_objects_json()
 	testing.expect_value(t, len(after), len(before))
@@ -474,7 +467,7 @@ records_contract :: proc(t: ^testing.T) {
 	newest := journal_now[len(journal_now) - 1]
 	testing.expect_value(t, newest.patch.object_id, note)
 	_ = os.remove(record_path(note))
-	store_init(root, records = true)
+	store_init(root)
 	store_invalidate()
 	repaired, ok := object_json(note)
 	testing.expect(t, ok, "the record is rebuilt from the journal")
@@ -484,7 +477,7 @@ records_contract :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(string(core.marshal(fields_json)), "late"), "the journal's last patch is applied")
 	}
 
-	// ── Vanish: the record goes, the DAG stays; offline only ───────
+	// ── Vanish: the record goes, the old files stay ────────────────
 	act(t, &tw, p("vanish", {"object_id", task}))
 	_, task_left := object_json(task)
 	testing.expect(t, !task_left && !os.exists(record_path(task)), "a vanished object's record is purged")
@@ -502,10 +495,5 @@ records_contract :: proc(t: ^testing.T) {
 	testing.expect(t, !os.exists(unsent), "a vanished object's unsent patch is purged")
 	testing.expect(t, os.exists(notice) && os.exists(kept), "a purge leaves the vanish notice and other objects' patches")
 	_, _ = os.remove(notice), os.remove(kept)
-	testing.expect(t, records_sync_refused("/api/changes") && records_sync_refused("/api/bases/build") && records_sync_refused("/api/sync/digest"), "sync routes refuse in record mode")
-	testing.expect(t, !records_sync_refused("/api/mutate") && !records_sync_refused("/api/objects"), "local routes stay")
 	testing.expect_value(t, file_count(changes_dir), dag_files) // still untouched
-
-	store_init(root)
-	testing.expect(t, !records_sync_refused("/api/changes"), "DAG mode syncs")
 }
