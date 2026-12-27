@@ -29,12 +29,6 @@ working on a Roostr machine (Claude Code, Codex, …) start at
 odin build src -out:glon-odin -o:speed
 cd harness && bun install
 
-# Start the store once in record mode before anything else. Roostr's apps
-# (browser, desktop, iPhone) sync records by default; a store left in legacy
-# DAG mode never sees their changes, and they never see its. Record mode
-# sticks once the store has converted (GLON_RECORDS=0 forces legacy).
-GLON_RECORDS=1 ./glon-odin serve   # stop it (Ctrl-C) once it says "listening"
-
 # Keep Roostr running: the store, sync and harness start at boot (Linux) or
 # login (macOS) and come back when one crashes.
 bun run service install            # --web ../../RoostrWebsite also serves the web app on http://127.0.0.1:5190
@@ -42,13 +36,12 @@ bun run service logs               # follow every program; also: restart, uninst
 bun run pair                       # a fresh one-use pairing code, shown in the logs
 
 # Or by hand, in separate terminals; sync does not require an agent harness:
-./glon-odin serve            # API on http://127.0.0.1:7333 (GLON_DATA=~/.glon); record mode once converted
+./glon-odin serve            # API on http://127.0.0.1:7333 (GLON_DATA=~/.glon)
 ./glon-odin list             # object summaries
 ./glon-odin dump <objectId>  # computed state as JSON (parity testing)
-./glon-odin records-check [objectId]  # offline record conversion dry run (docs/state-objects.md)
-GLON_RECORDS=1 ./glon-odin list   # record store mode (docs/state-objects.md "Record mode")
-GLON_RECORDS=1 ./glon-odin journal  # record mode: the unsent patches
-cd harness && bun run sync         # record sync (recordsync.ts) when the store is in record mode, else legacy (nostrsync.ts)
+./glon-odin journal          # edits not sent yet
+./glon-odin records-check [objectId]  # dry run of upgrading a data folder from before records (docs/state-objects.md)
+cd harness && bun run sync         # relays <-> store (recordsync.ts)
 cd harness && bun run serve        # optional: agents and machine integrations
 
 # The single UI source is the sibling RoostrWebsite repository (NSH, app/):
@@ -92,9 +85,8 @@ Tagged releases carry the same fingerprint in their notes.
 ## Layout
 
 ```
-core/          shared Odin protobuf codec, replay, query, mutation planning,
-               NIP-44 v2, relay wire helpers, the shared-space authority gate,
-               and the receive-side sync session (reassembly, cursor, replay groups)
+core/          shared Odin protobuf codec, records and packs, query, mutation planning,
+               serving, and the replay that upgrades a store from before records
 abi/           bounded byte/JSON request ABI shared by every host build
 wasm/          browser entry (js_wasm32) for the abi
 native/        static-library entry (core_init): the app's roostr-engine crate builds and
@@ -447,18 +439,13 @@ other space gets them, and copies there that nobody edited are removed.
 
 ## Verified
 
-- Native/WASM codec, replay, query, mutation and wire fixtures are in `core/` and
+- Codec, query, mutation, replay and record fixtures are in `core/` and
   `query_tests/`, with Rust runners in `RoostrWebsite/app/crates/roostr-engine/tests/`
-  (`parity.rs`, `query.rs`, `abi.rs` through the native binding; `web.rs` loads the
-  site's `engine.wasm` in a browser).
-  `core/nip44_vectors.json` is the official NIP-44 vector set;
-  `core/wire_fixtures.json` was produced by the TypeScript reference so the
-  engine is held to the bytes already on the relays.
+  (through the native binding; `web.rs` loads the site's `engine.wasm` in a browser).
 - `odin test core`, `odin test query_tests`, and `odin test src` exercise domain
   and local authorization contracts. The replica's tests
-  (`RoostrWebsite/app/crates/roostr-replica/tests/`) cover shared-space
-  authority, chunk bounds, the durable publish outbox and state sync;
-  `roostr-engine/tests/abi.rs` covers ABI lifetime.
+  (`RoostrWebsite/app/crates/roostr-replica/tests/`) cover its store, sync and
+  upgrade; `roostr-engine/tests/abi.rs` covers ABI lifetime.
 
 ## Known deviations
 
@@ -472,48 +459,42 @@ other space gets them, and copies there that nobody edited are removed.
 
 ## Sync (nostr)
 
-Relays transport encrypted changes; local `.pb` files remain canonical.
-`bun run sync` in `harness/` runs synchronization independently of agent work.
-State sync (`docs/state-sync.md`): each object has a **base** (its state at an
-epoch, addressable kind 31078) plus **live deltas** (kind 1078 tagged with the
-base); devices fetch bases first and deltas by base tag, and never walk the
-history from zero once bases exist (a vault with no base keeps the full
-walk). A delta written on an older base is rebased by the daemon and
-republished. Computers compact - fold live deltas into the next base and
-delete the folded deltas from the relays - unless
-`GLON_STATE_SYNC_COMPACT=0` (read by the daemon too: it then refuses to build
-bases); `GLON_STATE_SYNC_SWEEP_PREMIGRATION=dry-run|1` counts or deletes
-pre-migration history (the Roostr relay was swept on 2026-10-11).
-Each computer records the ids of changes that left its working set (folded,
-stale, rebased) in `GLON_DATA/folded/`, so imports never bring them back; the
-older `GLON_DATA/archive/` of full change bytes is folded into it and deleted
-at daemon start.
-Permanent deletion uses the synced `__vanished__`
-ledger plus acknowledged NIP-09 cleanup, not manual file removal.
+Each object is one record: its current state, every property, block and
+message stamped with when and where it was last written. Two copies merge
+entry by entry, the newer stamp winning. The store keeps the records under
+`GLON_DATA/records/` and the edits not sent yet in `GLON_DATA/journal/`;
+`bun run sync` in `harness/`, independent of agent work, carries them over
+the first configured relay:
+
+- an edit goes out as an encrypted **patch** (kind 1081) of just the entries
+  it changed; a computer reads everything after its **cursor**, the relay's
+  numbering of the stream (one per shared space, one for the rest);
+- every few hours a computer folds a stream into a **pack**, all its records
+  encrypted on Blossom and announced by kind 31081, and deletes the patches
+  older than the previous pack. A new device loads the pack, then what came
+  after it;
+- nothing goes out before a stream was caught up once.
+
+The format, the routes and the upgrade of a data folder from before records
+(at the first start, its old files untouched) are in
+[`docs/state-objects.md`](docs/state-objects.md).
+
+Permanent deletion uses the synced `__vanished__` ledger plus a kind-1082
+announcement in the object's stream, not manual file removal.
 
 Deleting a space vanishes everything in it, not a list: every replica treats
 an object whose `channel` names a ledger entry as vanished (`core.object_vanished`),
 so objects another computer created, or that arrive later, go too. The daemon
-purges them on load, drops imports into the space, records their ids in the
-ledger (so their relay copies are chased by id) and the core refuses any
-mutation that writes into the space. Only the space's owner deletes it for
-everyone: the sync publishes a kind-5 carrying the space stream tag
-(`["h", blind(key, "space:"+id)]`), which RoostrRelay applies to the owner's
-events and to every event consenting with `["owner", <owner>]` (all shared
-seals carry it), and which members' replicas take as the space's deletion. A
-member deleting a space only leaves it (`space_leave`: a `left:<id>` ledger
-entry, purged on that identity's devices, never chased on relays).
+purges them on load, refuses what arrives for them, records their ids in the
+ledger and the core refuses any mutation that writes into the space. Only the
+space's owner deletes it for everyone; a member deleting a space only leaves
+it (`space_leave`: a `left:<id>` ledger entry, purged on that identity's
+devices).
 
-Shared imports carry verified outer signer, source space and key version to the
-native importer. Both engines check target scope and owner-only operations;
-knowing one shared-space key is not authority over another space or its members.
-A writer of the space creates, changes, snapshots and deletes any object in it -
-agents, skills, programs and computers included - while the protected fields
-(`members`, `served_by`, `machine_id`, … - `protected_field` in
-`core/authority.odin`) and creating, deleting or restoring the space itself stay
-the owner's. A refused import is logged by the sync with the store's reason.
-Browser edits enter a durable outbox before publication, and logout refuses
-unpublished work unless it is explicitly exported.
+A shared space's stream is read from its writers only: its owner and the
+members whose role is not viewer, by the signature on each event. A writer can
+write any object of the space; its owner-only fields (`members`, `served_by`, …)
+are not guarded against other writers.
 
 Serving (`docs/object-serving.md`): an agent runs on its own computer (its
 `served_by`) on every object, except work on a computer or capability
@@ -561,9 +542,7 @@ local store (`live_publish`); its relay copy is sent only while some viewer
 heard from in the last 3 minutes has no open line, or when no viewer is known
 (`live_publish` with `"relay":false` keeps it off the relays), so the relays
 remain the fallback. Receivers drop duplicates by run and seq. `bun run sync`
-carries both kinds in either mode: record sync (GLON_RECORDS=1) sends and
-subscribes them on its record relay connection through the same bridge as the
-legacy loop (`EphemeralBridge` in `harness/src/nostrsync.ts`).
+carries both kinds on its relay connection (`harness/src/ephemeral.ts`).
 
 ## Harness (`harness/`)
 
@@ -601,7 +580,7 @@ injection via `memory_digest_enabled`.
 `AgentMessage` in `glon.proto` is the canonical message envelope: stable message
 and exchange IDs, sender object/agent, explicit recipients, reply reference,
 text, timestamp, and optional capability operation. The envelope is stored in
-each participating object's Change-DAG. An exchange ID groups the UI; it is not
+each participating object. An exchange ID groups the UI; it is not
 a separate authoritative conversation object.
 
 The sender commits an outbox entry first. Delivery commits the same envelope

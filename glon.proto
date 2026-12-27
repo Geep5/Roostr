@@ -1,38 +1,15 @@
 syntax = "proto3";
 package glon;
 
-// ═══════════════════════════════════════════════════════════════════
-// Glon OS — Protocol
-//
-// The protocol has three layers:
-//
-//   1. Change DAG — every mutation is a content-addressed protobuf
-//      message forming a DAG. This is the source of truth.
-//
-//   2. Sync Protocol — typed messages for exchanging DAG state
-//      between peers. A peer is any actor holding a copy of an
-//      object's change history.
-//
-//   3. Computed State — derived by replaying the DAG. Never stored
-//      as truth. Any peer can recompute it from changes alone.
-//
-// The transport is Rivet actors over HTTP. The protocol does not
-// depend on Rivet — it would work over any transport that can
-// deliver protobuf bytes between addressed endpoints.
-// ═══════════════════════════════════════════════════════════════════
+// Roostr's object schema, as core/proto.odin encodes it. What objects are
+// stored and synced as - Record, Patch, Pack - is in docs/state-objects.md.
 
-
-// ── Layer 1: The Change DAG ──────────────────────────────────────
+// ── Changes ──────────────────────────────────────────────────────
 //
-// A Change is a single mutation in an object's history.
-// Content-addressed: id = SHA-256(encode(change with id zeroed)).
-// Parent edges form the DAG. Multiple parents = merge of concurrent
-// edits. No parents = genesis (object creation).
-//
-// Changes are immutable once created. The protobuf bytes on disk
-// ARE the change. There is no wrapper, no metadata file, no index
-// entry that supersedes the bytes.
-
+// A Change is one mutation of an object. The engine plans one per write and
+// turns it into the entries it wrote (a Patch); it is not kept. A store from
+// before records kept every one: content-addressed (id = SHA-256(encode(change
+// with id zeroed))), parent edges forming a DAG.
 
 message Change {
   bytes  id         = 1;    // SHA-256 content address
@@ -42,20 +19,12 @@ message Change {
   int64  timestamp  = 5;    // unix ms
   string author     = 6;    // author/device identifier
 
-  // Snapshots are never source of truth — they are a replay optimization.
-  // The DAG of ops remains canonical; snapshots just let us skip prefix replay.
-  ObjectSnapshot snapshot = 7;  // optional state checkpoint (speeds up replay)
+  // An older store's shortcut: replay starts at the newest one.
+  ObjectSnapshot snapshot = 7;
 
   // Field 22 was AuthExtension (chain-mode); removed in the chain-mode strip.
   reserved 22;
   reserved "auth_extension";
-}
-
-// Ed25519 signature container. Used by transport-level signing
-// (e.g. /peer-chat envelopes). Not part of the DAG.
-message Signature {
-  bytes  pubkey    = 1;    // 32-byte Ed25519 public key
-  bytes  signature = 2;    // 64-byte Ed25519 signature
 }
 
 // Atomic mutation within a Change. Applied in order during replay.
@@ -154,93 +123,7 @@ message BlockMove {
 }
 
 
-// ── Layer 2: Sync Protocol ───────────────────────────────────────
-//
-// Typed messages for DAG exchange between peers. Pull-based:
-// a peer advertises its heads, the other responds with what's
-// missing. Every message is an Envelope with a typed payload.
-//
-// The transport is Rivet actor actions over HTTP. Each object
-// actor is a sync peer — globally addressable, durable,
-// wakes on demand.
-
-message Envelope {
-  string from_id   = 1;    // sender actor/object id
-  string to_id     = 2;    // recipient actor/object id
-  int64  timestamp = 3;
-
-  oneof message {
-    // Sync: DAG exchange
-    HeadAdvertise   head_advertise   = 10;
-    HeadRequest     head_request     = 11;
-    ChangePush      change_push      = 12;
-    ChangeRequest   change_request   = 13;
-
-    // Subscriptions: live updates
-    ObjectSubscribe object_subscribe = 20;
-    ObjectEvent     object_event     = 21;
-
-    // Application: free-form IPC between objects
-    AppMessage      app_message      = 30;
-  }
-}
-
-// "Here are my heads for this object."
-// Sent on connection or periodically. Receiver compares against
-// its own heads to determine what's missing on either side.
-message HeadAdvertise {
-  string object_id       = 1;
-  repeated bytes head_ids = 2;  // content-addressed change ids
-}
-
-// "Send me changes between these known ancestors and these heads."
-// Response is a ChangePush.
-message HeadRequest {
-  string object_id        = 1;
-  repeated bytes known_ids  = 2;  // changes I already have
-  repeated bytes target_ids = 3;  // heads I want to reach
-}
-
-// "Here are changes you're missing."
-// Changes are topologically sorted — the receiver can apply them
-// incrementally without needing the full DAG upfront.
-message ChangePush {
-  string object_id       = 1;
-  repeated Change changes = 2;  // topologically sorted
-}
-
-// "Send me these specific changes by hash."
-// Fallback when HeadRequest can't express the need.
-message ChangeRequest {
-  string object_id         = 1;
-  repeated bytes change_ids = 2;
-}
-
-// "Notify me when this object changes."
-message ObjectSubscribe {
-  string object_id = 1;
-}
-
-// "This object changed."
-message ObjectEvent {
-  string object_id           = 1;
-  repeated bytes new_head_ids = 2;
-  repeated Change changes     = 3;  // inline, saves a round-trip
-}
-
-// Free-form application message. The old Envelope behavior
-// for non-sync IPC between objects.
-message AppMessage {
-  string action  = 1;
-  bytes  payload = 2;
-}
-
-
-// ── Layer 3: Computed State ──────────────────────────────────────
-//
-// Derived by replaying the DAG. Never the source of truth.
-// ObjectSnapshot can be embedded in a Change as a checkpoint
-// to speed up replay (skip everything before the snapshot).
+// ── Object state ─────────────────────────────────────────────────
 
 message ObjectSnapshot {
   string id       = 1;
@@ -253,15 +136,6 @@ message ObjectSnapshot {
   int64  created_at = 7;
   int64  updated_at = 8;
 }
-
-// Lightweight reference for listings. No content, no fields.
-message ObjectRef {
-  string id        = 1;
-  string type_key  = 2;
-  int64  created_at = 3;
-  int64  updated_at = 4;
-}
-
 
 // ── Blocks ───────────────────────────────────────────────────────
 //
@@ -375,7 +249,6 @@ enum TextStyle {
 // so programs can express arbitrarily nested structures without
 // modifying glon.proto. A browser stores cookie jars as nested
 // maps. A spreadsheet stores cell metadata as typed lists.
-// Glon carries it all through the same Change DAG.
 
 message Value {
   oneof kind {
@@ -414,33 +287,6 @@ message ValueList {
   repeated Value items = 1;
 }
 
-
-// ── Transport Layer ──────────────────────────────────────────────
-//
-// Transport-agnostic envelope for moving opaque bytes between
-// Glon instances. Transports carry Envelope bytes; the router
-// dispatches by content_type. No gossip, no consensus — just
-// signed payloads moved over whatever pipe is available.
-
-message TransportEnvelope {
-  string content_type = 1;        // e.g. "glon/change-bundle", "glon/text"
-  bytes payload = 2;              // content-type-specific bytes
-  bytes sender_pubkey = 3;        // optional convenience for receiver lookup
-  map<string, string> metadata = 4;
-}
-
-// A bundle of Changes for import. No id, no hash — the Changes
-// inside are individually content-addressed. The bundle is a
-// transient wrapper that ceases to exist after dispatch.
-message ChangeBundle {
-  repeated bytes changes = 1;     // each is a serialized Change proto
-}
-
-// A lightweight text message for agent-to-agent chat.
-// Carried in TransportEnvelope with content_type="glon/text".
-message TextMessage {
-  string text = 1;
-}
 
 // ── Conversations: many chats per object ─────────────────────────────
 //

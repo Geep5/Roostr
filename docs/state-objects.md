@@ -1,37 +1,12 @@
 # State objects: stamped records, packs and a relay cursor
 
-Status: **design; the record library exists (rollout step 3), the daemon
-can run on records behind `GLON_RECORDS=1` and syncs them through the
-harness (`harness/src/recordsync.ts`: patches, relay cursor, packs built,
-announced, loaded and retired; "Record mode"), and the pack format is
-implemented (rollout step 4). Roostr's apps (browser, desktop, iPhone
-replicas) sync records by default (RoostrWebsite `deaf244`); the daemon
-still starts in legacy mode unless started once with `GLON_RECORDS=1`
-(then it stays in record mode). Legacy and record devices of one account
-don't see each other's changes: run every daemon in record mode.**
-Proposed successor to the base / delta / compaction model of
-`docs/state-sync.md` (which stays the contract until this ships).
+How Roostr stores and syncs objects: the store on a computer
+(`src/records*.odin`, synced by `harness/src/recordsync.ts`) and the app's
+replica (`RoostrWebsite/app/crates/roostr-replica`) hold the same records,
+speak the same wire format and reach the same state. The last section says
+what happens to a store from before records.
 
-## Why
-
-A new device takes minutes to load a vault, and the time grows with the
-number of objects:
-
-- Every object is a **chain of edits** (`core/dag.odin`); its state is a
-  replay of that chain. Dropping old edits needs a stand-in for them, so
-  every object also has a **base** (checkpoint), and computers **compact**
-  edits into new bases.
-- A new device asks the relay for bases 100 objects per request
-  (`HTAG_BATCH`), relay by relay, waiting for each answer (EOSE) before the
-  next; then for the live deltas of those bases, again in batches; then it
-  decrypts, verifies and applies every event separately. It is thousands
-  of small waits and writes, not a lot of data.
-- Measured on Grant's Mac (2026-10-28): 6,685 live objects, 7,748 bases
-  from relays, 2,533 backfill events, 49,404 change files on disk.
-
-At 10x the objects every one of those numbers grows 10x.
-
-## The design in one paragraph
+## In one paragraph
 
 An object is stored as its **current state**, where every property, block
 and chat message carries a **stamp** (hybrid clock time + device). Two
@@ -59,8 +34,8 @@ flowchart LR
 
 - A new device loads any space with **one download plus one query**.
 - An online device catches up with **one query per reconnect**.
-- **No edit history, bases, checkpoints or compaction** to maintain.
-- Same guarantees as today: end-to-end encrypted, signed by members, works
+- **No edit history** to maintain.
+- End-to-end encrypted, signed by members, works
   offline, every device converges to the same state.
 - Lite devices (web, iPhone) can still fetch one object without the whole
   space.
@@ -68,10 +43,9 @@ flowchart LR
 ## Non-goals
 
 - Character-level co-editing of one paragraph (no text CRDT; a paragraph is
-  one entry - newer wins, as effectively today).
-- Edit history or undo of other people's changes (nothing in the app uses
-  the DAG for this today; confirm in the audit, phase 1).
-- Files: unchanged (Blossom, `docs/state-sync.md` "Files on Blossom").
+  one entry - newer wins).
+- Edit history or undo of other people's changes.
+- Files: they travel on their own ("Files on Blossom" below).
 
 ## Object records
 
@@ -116,9 +90,6 @@ message Record {
 }
 ```
 
-BlockBody carries `fields`, `align` and `background_color` (not in the first
-draft) because blocks have them today and a record must show the same page.
-
 Implemented in `core/record.odin` (and `roostr-engine`), checked against the
 shared vectors in `core/testdata/record_vectors/`. Details both engines fix:
 
@@ -128,21 +99,12 @@ shared vectors in `core/testdata/record_vectors/`. Details both engines fix:
   keeps its last value; a tombstone's body encoded empty.
 - **Merge tie**: equal stamps (never written on purpose) - the larger
   canonical Entry bytes win, so merge stays commutative.
-- **View** (record → today's object JSON): live fields; blocks and messages
+- **View** (record → object JSON): live fields; blocks and messages
   form one tree, children ordered by `(position, id)`, entries whose parent
   is gone are hidden; `created_at` = the record's, else the oldest stamp;
   `updated_at` = the newest stamp, tombstones included.
-- **Conversion** (`record_from_object_state`): one replay of the DAG with a
-  `Replay_Hook` records, per key, the last change that wrote it; a block
-  counts as a message when its content is custom `"chat"`; positions come
-  from `pin_key_between` by bisection over each sibling list (short keys
-  for long chats); keys removed by a change become tombstones; entries
-  from a checkpoint seed get its `updated_at` and device 0. A device holding
-  a base converts from it (`record_writers_replay_base`) as the store loads
-  it. The `record` core method exposes this to hosts without a replay
-  (`writers`, `from_changes`; changes and a legacy checkpoint, not bases).
 - **Participants** (both engines, `record_participants_split` in
-  `core/record.odin`, `participants_split` in `roostr-engine`): conversion
+  `core/record.odin`, `participants_split` in `roostr-engine`): a record
   stores a live discussion root's (custom `"discussion"`, data a
   Conversation) participants as one field entry each,
   `participant:<thread block id>:<participant>` = Int list index, stamped
@@ -153,21 +115,9 @@ shared vectors in `core/testdata/record_vectors/`. Details both engines fix:
   `updated_at`). A root whose bytes would not survive the split exactly
   (not decodable, not re-encoding to the same bytes, a participant listed
   twice or not UTF-8) stays whole. Vectors: `participants.json`.
-- **Dry run** (`glon-odin records-check [objectId]`, offline, reads
-  `GLON_DATA`): converts every object, views it back and compares with
-  today's state. Grant's Mac, 2026-10-28: 7,334 objects, 7,325 exact; the 9
-  others are design consequences - 6 type-less fragments with no create
-  (`created_at` 0 today, the oldest stamp in the view), 1 empty base-only
-  fragment (`updated_at` lost: no entry carries a stamp), 1 dangling child
-  id (a record cannot point at a block it lacks), 1 empty-but-present block
-  `fields` map (wire form only; API JSON equal). 112,872 entries, 95% stamped
-  by a base seed (time = the base's `updated_at`, device 0): stamps, hence
-  record hashes, depend on which base a device holds, so devices adopt the
-  host's first pack instead of comparing self-converted roots. 47 MB of
-  canonical records vs 130 MB of changes, bases and checkpoints; ~14 s.
 
 - **Properties**: one entry per key. `name`, `channel`, `iconEmoji`, ... are
-  properties as today.
+  properties.
 - **Page text**: one entry per block. Order comes from `(parent, position)`;
   `position` is a fractional key (`core` already has `key_between`, used for
   pins), so two devices inserting at the same place both keep their blocks.
@@ -178,32 +128,27 @@ shared vectors in `core/testdata/record_vectors/`. Details both engines fix:
   (`gone`), so an older copy arriving later cannot bring it back.
 - **Deleting the object** stamps `deleted`; restoring stamps it again.
 
-### What the history audit requires (phase 1, 2026-10-28)
+### One entry per thing
 
-Nothing user-facing reads edit history: chat order comes from the block
-tree, message ids are fixed at creation, conversation compaction is a view
-over kept blocks, and undo is local. Where today's replay does more than
-"newer wins", the record keeps one entry per thing:
+Where two devices could overwrite each other, the record keeps one entry per
+thing:
 
 - **`updated_at` / `created_at`** = the newest / oldest stamp in the record.
-- **Conversation participants**: one entry per participant
-  (`participant:<id>`), not one list - concurrent joins both survive.
+- **Conversation participants**: one entry each (above), not one list -
+  concurrent joins both survive.
 - **Directory counters** stay one entry per device (`count:<type>:<device>`),
   so two devices never overwrite each other's count.
 - **Block and message ids** stay fixed at creation; adding the same id twice
   is the same entry.
-- **Author of a change** becomes the stamp's device; the signer check
-  (`src/shared_authority.odin`) moves from changes to patches.
 - The engine exists twice - Odin (`core/`) and Rust
-  (`RoostrWebsite/app/crates/roostr-engine`, used by the web and iPhone
-  replicas); both get `Record` and the merge, with shared test vectors.
+  (`RoostrWebsite/app/crates/roostr-engine`, used by the app); both have
+  `Record` and the merge, with shared test vectors.
 
-### Device table
+### Device index
 
-Each space keeps a small list of device ids (in its directory object,
-`docs/state-sync.md` "Directories"), so a stamp stores a 2-4 byte index
-instead of a 32-byte key. The patch's signer is still checked against the
-device it claims (below).
+A stamp's `device` is a small number, not a key: a computer's store numbers
+the devices it has seen itself (`devices.json`), a replica derives its own
+from its key. It only breaks ties between equal times.
 
 ### Hybrid logical clock
 
@@ -212,7 +157,7 @@ device it claims (below).
 so a device whose wall clock is behind still writes stamps newer than what
 it has seen, and a device whose clock runs ahead cannot keep winning once
 others have seen its stamps. A stamp more than 24 h in the future is
-refused on arrival (reported on the device record's Error).
+refused on arrival.
 
 ## Merging
 
@@ -252,13 +197,13 @@ message Patch {
 - One patch per object per write (a mutation touching several objects
   writes several patches). Size is proportional to what changed, not to the
   object: a chat message on a 4 MB agent object is a few hundred bytes.
-- Encrypted and tagged exactly as today's deltas: NIP-44 with the personal
+- Encrypted and tagged: NIP-44 with the personal
   conversation key or the space key; `h` = blinded object id; `s` = blinded
-  space tag. New event kind (**1081**), regular.
-- Signed by the writing device's key. The space's writer gate applies as
-  today; a stamp whose device index does not match the signer is refused.
-- Big patches (a pasted 2 MB page) are chunked with the existing `c` tag
-  parts.
+  space tag. Event kind **1081**, regular.
+- Signed by the writing account's key; only a space's writers are read. What
+  a patch may change is not checked field by field: a writer of a space can
+  write any of its objects.
+- Big patches (a pasted 2 MB page) are chunked with `c` tag parts.
 
 ## Relay cursor
 
@@ -267,11 +212,10 @@ stream is one space tag (`s`), or one author's personal events. The relay
 never reads the content; it only counts.
 
 - Stored events get `seq` (monotonic, gap-free per stream, never reused).
-- New REQ filter field `after` (an integer, with exactly one `s` or one
+- REQ filter field `after` (an integer, with exactly one `s` or one
   `authors` value): the stream's events with `seq > after`, in `seq` order,
-  paged with `limit` as today.
-- EOSE carries the stream's current head: `["EOSE", sub, {"head": 48231}]`
-  (relays that don't know `after` ignore it, so old clients are unaffected).
+  paged with `limit`.
+- EOSE carries the stream's current head: `["EOSE", sub, {"head": 48231}]`.
 - Live subscriptions deliver `seq` with each event so a device can store its
   cursor as it goes.
 
@@ -298,8 +242,7 @@ tombstones included, in a fixed order.
   `{cursor, sha256, size, url, root, buckets: [16 hex chars x 256],
   records, built_at, builder}`. Relays keep only the newest per stream.
 - **Built** by a full copy that is a writer of the space (the space's host
-  computer by default; any full copy if the host has been silent for a
-  day). When: every 6 hours, or after 2,000 patches, whichever comes first;
+  computer; any full copy for the personal stream). When: every 6 hours, or after 2,000 patches, whichever comes first;
   never while the builder is behind the stream head.
 - **Retention**: after a new pack is announced, the builder deletes
   (NIP-09) patches with `seq` <= the previous pack's cursor, and the
@@ -351,15 +294,14 @@ so it always lies in frame 0.
 **Compression is raw DEFLATE (RFC 1951), not zstd.** Odin has no zstd: no
 pure-Odin codec exists, and binding libzstd would break `engine.wasm` (a
 `js_wasm32` build that links nothing) and add a C library to the static
-library the Rust crate and the iOS xcframework link. DEFLATE is readable
+library the app's Rust crate links. DEFLATE is readable
 everywhere without new native code: `core:compress/zlib` (Odin, pure, wasm),
 `miniz_oxide` (Rust, pure, wasm), `node:zlib`, and browsers'
 `DecompressionStream("deflate-raw")`. The compressor is our own
 (`core/deflate.odin`, `roostr-engine` `deflate.rs`): greedy LZ77 over 32 KiB
 with 64-candidate hash chains, dynamic Huffman blocks of 16,384 tokens,
 fully specified tie-breaks - so both engines write the same bytes for the
-same records and a pack's bytes are reproducible. Expect packs somewhat
-larger than the zstd estimates below (not measured with DEFLATE yet); a
+same records and a pack's bytes are reproducible. A
 later format can switch codec under a new key
 label (`roostr-pack-v2`).
 
@@ -388,7 +330,7 @@ the fixed nonces safe.
 
 Every byte is authenticated (whole GCM frames), so a Lite read costs frame
 0 plus the one or two frames holding the bucket - up to ~8-12 MiB, not
-1/256 of the pack. Today's packs (~6-8 MB) are one or two frames, so a Lite
+1/256 of the pack. Packs (~6-8 MB) are one or two frames, so a Lite
 device effectively downloads the whole pack; smaller frames for packs would
 be a format change (new key label).
 
@@ -399,11 +341,9 @@ be a format change (new key label).
 - **Bucket hash** = sha256 of its records' hashes in id order.
 - **Root** = sha256 of the 256 bucket hashes.
 
-The pack announcement carries the root and the 256 bucket hashes. A device
-that has applied everything up to the pack's cursor compares: equal root -
-exactly in step; otherwise it fetches only the buckets that differ (Range
-requests) and merges them. Devices can also publish their root on their
-device record, so "is everyone in sync?" is one comparison.
+The pack announcement carries the root and the 256 bucket hashes: a device
+that has applied everything up to the pack's cursor has the same root exactly
+when it is in step, and the buckets say where it is not.
 
 ## Device flows
 
@@ -422,11 +362,12 @@ past the window), go to "behind the window".
 into local state (local entries with newer stamps survive), then send
 anything in the local journal.
 
-**Offline edits**: patches go to a local **journal** (as today's pending
-changes) and are sent on reconnect. Their stamps are their real (hybrid)
-times, so they merge correctly however late they arrive. A patch is
-removed from the journal when the relay acknowledges it (`OK`); a resend is
-harmless (merge is idempotent).
+**Offline edits**: patches go to a local **journal** and are sent on
+reconnect, once the stream (and the personal one, which holds the vanish
+ledger) was caught up: what was vanished meanwhile takes its unsent edits
+with it. Their stamps are their real (hybrid) times, so they merge correctly
+however late they arrive. A patch is removed from the journal when the relay
+acknowledges it (`OK`); a resend is harmless (merge is idempotent).
 
 **Lite device opening one object**: read the bucket index from the pack
 header (frame 0), Range-fetch the frames holding that bucket (Pack layout),
@@ -435,63 +376,21 @@ the pack cursor).
 
 ## Tombstones
 
-Tombstones are kept for **30 days**, then dropped by the pack builder. A
-device away longer than that loads the newest pack and drops local entries
-older than 30 days that the pack doesn't have; its journal patches older than
-30 days for objects that are gone from the pack are discarded and listed on
-its device record's Error ("N offline edits to deleted objects were
-dropped").
+Tombstones are kept: nothing drops them yet.
 
-## Migration
+## The daemon's store
 
-Per stream, in one direction, with no flag day for single-user spaces:
-
-1. **Convert**: each device replays its current DAG state once into records.
-   Every entry's stamp = the time of the change that last wrote it (`device`
-   = that change's author). Same state on every device because replay is
-   deterministic.
-2. **First pack**: the host builds pack #1 from the converted records and
-   announces it with cursor 0 (the relay's first `seq` for the stream).
-3. **Switch**: a space switches when every device record in it reports the
-   new version (devices already publish their version). Until then, devices
-   keep today's protocol. A device that sees a space switched but runs the
-   old version shows "Update Roostr to keep syncing this space".
-4. **Cleanup**: once switched, the host deletes the space's bases, deltas
-   and checkpoints from the relays (NIP-09) and devices delete `bases/`,
-   `changes/`, `checkpoints/`, `folded/`.
-
-## Engine changes (`core/`)
-
-| Today | After |
-|---|---|
-| `dag.odin` (Kahn sort, replay), `replay.odin`, checkpoints, bases, epochs, covered ids, compaction | `record.odin`: `Record`, `record_merge`, `record_apply_patch`, canonical hash |
-| Mutations append changes to the DAG | Mutations produce `Patch`es, merged into the local record |
-| `Object_State` built by replay | `Object_State` = a view of the record (unchanged API for queries) |
-| Store keeps changes per object | Store keeps one record per object plus the journal |
-
-Queries, the JSON API and the app's object model don't change shape. The
-same change lands in the Rust engine (`roostr-engine`: `replay.rs`,
-`codec.rs`), checked against the Odin one with shared test vectors.
-
-### Record mode (daemon, `GLON_RECORDS=1`)
-
-The daemon's store can run on records (`src/records.odin`); off by default
-for a new store, kept once a store is converted (`records/.converted`;
-`GLON_RECORDS=0` forces legacy). The apps sync records by default, so a
-daemon in legacy mode is cut off from them.
+`src/records.odin`, the only mode the store has.
 
 - **Disk**: `records/<bucket hex>/<objectId>.pb` (canonical Record bytes),
-  `journal/<stamp hex>-<objectId>.pb` (one Patch per local write; removal on
-  relay `OK` comes with sync), `hlc` (the clock's last stamp time),
+  `journal/<stamp hex>-<objectId>.pb` (one Patch per local write, removed on
+  the relay's `OK`), `hlc` (the clock's last stamp time),
   `devices.json` (author / device key → stamp index; this install's key is
-  `device-id`), `records/.converted` (conversion done, with any failures).
-- **First start** converts every object from what the DAG load would replay
-  (`src/record_convert.odin`, shared with `records-check`) and marks it done.
-  The DAG files (`changes/`, `bases/`, `checkpoints/`, `folded/`) are never
-  touched, and serve skips the archive migration and base retention.
-- **Mutations** plan a `Change` as before; `commit_change` replays it on the
+  `device-id`), `records/.converted` (what was here before records is
+  converted, with any failures).
+- **Mutations** plan a `Change`; `commit_change` replays it on the
   record's view with the writer hook and writes the entries it wrote (even
-  with an unchanged value, as a DAG change moves `updated_at`) plus what the
+  with an unchanged value: `updated_at` moves) plus what the
   replay changed on the side (layout unwraps, width resets), all at one HLC
   stamp of this device. A block written with the shape it already had (the
   idempotent root add of `chat_post`) is left out unless nothing else
@@ -502,24 +401,21 @@ daemon in legacy mode is cut off from them.
   from the journal on the next start.
 - **Reads** (object fetch, queries, everything through `with_states`) are
   record views.
-- **Participants**: stored as one field entry each, split by core
-  conversion and joined by `core.record_view` ("Object records" above);
-  the daemon's patches use the same `core.record_participants_split` /
+- **Participants**: stored as one field entry each, joined by
+  `core.record_view` ("Object records" above); the daemon's patches use the same `core.record_participants_split` /
   `core.record_participant_prefix`, writing an entry per joined
   participant and a tombstone per one that left.
-- **Old protocol off**: the change, base, checkpoint and digest routes
-  answer 409; records sync through `/api/records/*` ("Record sync" below).
-- **Not expressible as a patch**: a DAG re-create (`restore`, `set_type`)
-  moves `createdAt` to the re-create's time; a record keeps the oldest stamp.
-  `vanish` is not a patch either: it deletes the record and the object's
-  journal entries (the ledger's own patch records it) and journals a
-  `<stamp>-<objectId>.vanish` item (holding the object's space) for kind 1082.
+- **Not expressible as a patch**: a re-create (`restore`, `set_type`) keeps
+  `createdAt` at the oldest stamp. `vanish` is not a patch either: it
+  deletes the record and the object's journal entries (the ledger's own
+  patch records it) and journals a `<stamp>-<objectId>.vanish` item (holding
+  the object's space) for kind 1082.
+- **Another identity** (key import, sign-out): everything of the old one is
+  parked in `import-<ms>/` or `logout-<ms>/` and the store starts empty.
 
-### Record sync (daemon routes + harness, `harness/src/recordsync.ts`)
+### Sync (daemon routes + harness, `harness/src/recordsync.ts`)
 
-`bun run sync` asks `GET /api/records/status`: 200 = record mode, run
-`recordsync.ts`; 409 = DAG mode, run `nostrsync.ts`. Daemon routes
-(`src/records_sync.odin`, record mode only, writes service-only):
+`bun run sync`. Daemon routes (`src/records_sync.odin`, writes service-only):
 
 | Route | |
 |---|---|
@@ -541,7 +437,7 @@ Wire (shared with the Rust replica):
   40,000 chars with `["c", sha256(b64)[:16], i, n]`; tags `["h", blinded
   object id]`, space streams also `["s", space tag]`, `["h", space tag]`,
   `["owner", owner]` (so the owner's space deletion covers them), `["v",
-  "1"]`. Stream keys and blinding as legacy deltas (`nostrsync.ts`).
+  "1"]`. Stream keys and blinding: `identity.ts`, `shared-spaces.ts`.
 - **1082**: NIP-44 `{"object_id"}`, same tags.
 - **31081**: `d` = the space tag, personal `blindObjectId("stream:personal")`;
   NIP-44 JSON `{v: 1, stream, cursor, sha256, size, url, root, buckets
@@ -554,8 +450,8 @@ Loop per stream: load the newest pack when the cursor is 0, below
 `oldest - 1` or below `deleted_through`; page `REQ after` to the head
 (cursor held below a half-received chunk group); one live `after`
 subscription (a seq gap or a reconnect pages again); the journal goes out
-on every commit and acknowledged on `OK`. The builder (space: the host
-computer, `servesHere`; personal: any full copy; `GLON_RECORD_PACK_BUILDER`
+once the stream was caught up, then on every commit, acknowledged on `OK`.
+The builder (space: the host computer, `servesHere`; personal: any full copy; `GLON_RECORD_PACK_BUILDER`
 = `1`/`0` forces it) flushes its journal, catches up, and once at the head
 with 2,000 events or 6 h since the last pack (`GLON_RECORD_PACK_PATCHES`,
 `GLON_RECORD_PACK_INTERVAL_MS`, checked every `GLON_RECORD_PACK_CHECK_MS`)
@@ -581,23 +477,20 @@ daemons, `GLON_ODIN_BIN` / `ROOSTR_RELAY_BIN` or built from source).
 Open: cursors and packs use the first relay only; stamps carry the
 daemon's local `devices.json` index (no shared device table yet; merge
 still converges on ties by canonical bytes) and the signer is not checked
-against it; the relay honours retention deletes only for the builder's own
-events (other members' patches stay); tombstones are not dropped after 30
-days; a device that starts reading a re-keyed space before the
+against it; a space's owner-only fields (`members`, `served_by`, …) are not
+guarded against its other writers; the relay honours retention deletes only for the builder's own
+events (other members' patches stay); tombstones are never dropped; a device that starts reading a re-keyed space before the
 administrator's first pack of its new stream gets only the edits made
 since the re-key.
 
-### Record mode (Rust replica, `roostr-records`, off by default)
+## The app's replica
 
-The replica (`RoostrWebsite/app/crates/roostr-replica`, `src/records.rs`)
-runs on records when its device-local `roostr-records` key is `"1"`
-(browser `localStorage`, desktop/iOS `local.json`; natively also
-`ROOSTR_RECORDS=1`), through `ReplicaBackend::records_if_flagged` in
-`open_native`, `open_browser` and the iOS `open_replica`.
+`RoostrWebsite/app/crates/roostr-replica`: the app on a device without its
+own computer's store (roostr.space, the iPhone, the Mac app).
 
 - **Store**: `records` (canonical Record bytes by id), `journal` and
-  `record_meta` (stream cursors, the clock, the vanish ledger) beside the
-  change tables - SQLite tables, IndexedDB stores (`DB_VERSION` 2).
+  `record_meta` (stream cursors, the clock, the vanish ledger) - SQLite
+  tables, IndexedDB stores.
 - **Reads**: every state is `record_view` of the record (plus `heads` =
   the record hash); nothing is replayed or memoized.
 - **Commits**: the planned `Change` goes through the engine's `record`
@@ -619,90 +512,184 @@ runs on records when its device-local `roostr-records` key is `"1"`
   record and refuse its patches for 30 days.
 - **Lite**: `RecordSync::fetch_object` reads one object from frame 0 and
   the frames holding its bucket (HTTP Range, `frame_range`), then its
-  patches after the pack (`#h`); record mode itself always holds whole.
-- The old protocol never starts in record mode (`RelaySync` is built but
-  not started). Tests: `cargo test -p roostr-replica --test records`
-  (builds `../RoostrRelay` with odin, or `ROOSTR_RELAY_BIN`). Against the
-  daemon: `bun harness/scripts/records-daemon.ts` (relay + Blossom, a
-  record-mode daemon packing and patching its personal stream and a shared
-  space; prints `export RECORDS_DAEMON_*` and stays up), then with those
-  exported `cargo test -p roostr-replica --test records -- --ignored
-  a_replica_reaches_the_daemons_root`: each stream's root, and full and
-  Lite views of a sample, equal the daemon's.
+  patches after the pack (`#h`).
 
-## Estimates
+Tests: `cargo test -p roostr-replica --test records`
+(builds `../RoostrRelay` with odin, or `ROOSTR_RELAY_BIN`). Against the
+daemon: `bun harness/scripts/records-daemon.ts` (relay + Blossom, a daemon
+packing and patching its personal stream and a shared space; prints
+`export RECORDS_DAEMON_*` and stays up), then with those exported `cargo
+test -p roostr-replica --test records -- --ignored
+a_replica_reaches_the_daemons_root`: each stream's root, and full and Lite
+views of a sample, equal the daemon's.
 
-Measured on Grant's Mac, 2026-10-28: all 6,685 live objects read through the
-engine's API as JSON (an upper bound on the protobuf size - protobuf is
-usually 40-60% of JSON before compression; compressed sizes are close).
-Compressed sizes were measured with zstd; packs use DEFLATE (Pack layout),
-so expect them somewhat larger.
+## Directories: drawing a vault before holding it
 
-**Size today**
+A device that holds only part of the vault draws the
+sidebar, spaces, types, properties and per-type counts from two kinds of
+ordinary synced objects (`core/directory.odin`, type `directory`, hidden from
+untyped queries, object lists and the graph like the vanish ledger):
 
-| Space | Objects | Raw (JSON) | Pack, compressed (zstd) |
-|---|---|---|---|
-| Matcherino | 1,288 | 27.5 MB | ~2.0 MB |
-| Grant Private | 3,542 | 12.8 MB | ~2.3 MB |
-| Viv | 246 | 5.6 MB | ~0.3 MB |
-| Farwell Castle | 761 | 2.6 MB | ~0.5 MB |
-| Five small spaces | 812 | 2.0 MB | ~0.4 MB |
-| **All** | **6,685** | **50.7 MB** | **5.4 MB (zstd -19) to 7.2 MB (zstd -3)** |
+- `__directory__` (no `channel`: the personal stream) - one field
+  `space:<spaceId>` per live space: Map `{name, icon, created}` (`icon` =
+  `iconImage` when set, else `iconEmoji`; `created` = the space's createdAt),
+  and one `device:<recordId>` per live device record: Map `{name, kind}`
+  (below; `last_seen` stays out, so the directory changes only when a
+  device appears, goes or is renamed).
+- `__directory__:<spaceId>` (`channel` = the space, so it is encrypted and
+  routed with it) - `pin:<id>` Map `{name, icon, type, order, collapsed}`
+  per pinned object, `type:<id>` Map `{key, name, icon, layout, builtin}`,
+  `rel:<id>` Map `{key, name, icon, format, hidden, builtin}`, and
+  `count:<typeKey>:<device>` Int.
 
-- Stamps add about 96k entries x ~10 bytes = ~1 MB raw, ~0.5 MB compressed.
-- Half the bytes are chat: the 10 largest objects (agents and long tasks
-  with long chats) are 17% of the vault; the biggest, one agent, is 4.3 MB.
-  The median object is 1.1 KB.
-- **Pack for the whole vault: ~6-8 MB.** At 10x objects: **~60-80 MB**.
+Both carry `name` "Directory" and, once a builder completed them, `version`
+1; one without `version` is not ready. Seen through `object_to_json`, a
+directory's `fields` is a JSON object: a Map entry is
+`{"mapValue":{"entries":{"name":{"stringValue":"…"},…}}}` (every key
+present, "" / false when unset), a count `{"intValue":N}`.
 
-**Storage**
+**Counts merge per device.** Objects of a type in a space = the sum of its
+`count:<type>:*` fields. A device writes only its own field (`device` in
+the mutation payload, stable per install - the daemon's `<data>/device-id`,
+a replica's kv `roostr-device-id`; the author when absent; never holding
+`:`, so the type key is everything before the last `:`). Concurrent writes
+from different devices never touch the same field. Counted: live objects
+(not binned, not vanished) except spaces and bookkeeping (`directory`,
+`vanish_log`, `device`, `user_prefs` and the engine internals the clients hide);
+types and properties count under `type` and `relation`.
 
-| | Today | After |
-|---|---|---|
-| This Mac's sync data (`~/.glon`) | ~350 MB on disk: bases 114 MB, changes 201 MB (49k files, 31 MB of data), checkpoints 16 MB, folded 18 MB | ~30-50 MB of records + the journal |
-| Relay | 7,748 bases + live deltas (≈ the Mac's 114 MB of bases, plus base64) | ~6-8 MB of packs (one or two per space) + about a day of patches |
+**Kept in step by every mutation.** `mutation_plan` ends with
+`directory_maintain`: each object the plan writes or vanishes (and each
+space it leaves) is projected before (stored) and after (stored + the
+plan), and the difference - entries set or deleted, the writer's counts
+moved by the delta - lands on its directory in the same plan, split into
+changes that each fit one relay part. Only directories the vault already
+holds, never one of a space that is gone, never one the plan itself
+writes. A new space's directory is built complete by `channel_create`.
 
-**New device, full sync (estimates, not measured)**
+**Rebuilt where the whole vault is held.** `directories_repair` (also the
+last step of `bootstrap_space_defaults`, so every daemon start and full
+replica rebuilds) creates missing directories, rewrites differing entries,
+deletes stale ones, writes its own count fields as the truth minus the
+other devices' fields and sets `version`. Two devices building the same
+directory at once merge into one object (fixed ids); their counts overshoot
+until the next repair. A converged vault plans nothing.
 
-| Step | Today's vault | At 10x |
-|---|---|---|
-| Find packs | 1 round trip | 1 round trip |
-| Download | 7 MB: ~0.6 s at 100 Mbit/s, ~3 s at 20, ~11 s at 5 | 70 MB: ~6 s, ~28 s, ~2 min |
-| Decrypt + decompress | <0.2 s native, ~0.5 s browser | ~1-2 s native, ~3-5 s browser |
-| Write to the store (one transaction) | ~0.5 s native, ~1-3 s browser | ~5 s native, ~10-30 s browser |
-| Catch up after the pack | 1 query, under 1 s | 1 query, under 1 s |
-| **Total** | **~2-5 s on good Wi-Fi, ~15 s on slow mobile** | **~15-45 s on good Wi-Fi** |
+**Device records** (`core/device.odin`). Every device of the account keeps
+one personal object (no `channel`) under `__device__:<deviceId>` (the same
+device id as its counts), type `device`, hidden like the directories:
+`name` (auto: "Chrome at roostr.space", "iPhone", "Desktop app on
+<host>", a daemon's computer name), `name_custom` (true once a person
+renamed it: the auto name never replaces it), `kind` (`engine`, `browser`,
+`iphone`, `desktop`), `holding` (`full`/`lite`), `percent` (0-100) and
+`last_seen` (epoch ms). The device writes it with the `device_seen`
+mutation (`object_id`, `name`, `kind`, `holding`, `percent`): on start,
+when what it holds changes, and on a timer; the planner writes only the
+fields that differ, and `last_seen` alone at most every 30 minutes
+(`DEVICE_SEEN_MS`), so a running device does not churn its record.
+The daemon writes its own (always `full`, 100%) from `src/device.odin`; a
+replica from its backend. `device_rename` sets `name` and `name_custom`;
+removing one is a plain `delete`, which its device undoes the next time it
+runs (Object_Create revives it; `purge_deleted` never vanishes a device
+record, which would forbid that). Settings lists them ("Your devices") by
+a typed query; `/api/settings` and a replica's settings carry `deviceId`
+so this device's row is marked.
 
-Today's path is hundreds of round trips plus thousands of separate writes
-before any of that; the user-visible time is minutes.
+## Files on Blossom (RoostrRelay)
 
-**Online device reconnecting**: one query per stream, returning only what
-changed - typically well under a second.
+RoostrRelay serves Blossom on its existing port:
 
-**Lite device opening one object**: Range requests for frame 0 (the header)
-and the frames holding its bucket - at most ~12 MiB, the whole pack while
-it is under ~8 MB - plus one patch query (Pack layout).
+- `GET|HEAD /<sha256>[.ext]` - the blob (Range supported); public by hash,
+  bytes are ciphertext.
+- `PUT /upload` - body = blob; `Authorization: Nostr <base64 kind-24242>`
+  (BUD-11: `t`=upload, `x`=sha256, `expiration`); only pubkeys allowed to
+  write to the relay (static or dynamic allowlist). Returns the BUD-02 blob
+  descriptor. Max blob 512 MiB.
+- `DELETE /<sha256>` - same auth, `t`=delete; only the uploader.
+- `GET /list/<pubkey>` - BUD-02 list, uploader only.
+- Storage: `<DB dir>/blobs/<sha256>`; written to a temp file, hashed while
+  streaming, renamed on success.
 
-## Rollout
+Client side: a file is encrypted with a fresh random 32-byte key using
+AES-256-GCM in 4 MiB frames (frame nonce = 12-byte big-endian frame index;
+each frame carries its 16-byte tag), uploaded,
+and the File object records `blob_sha256` (of ciphertext), `blob_key`
+(hex), `blob_size`, `mime`, `name`. The object itself is encrypted on the
+relays, so the key never travels in clear. The harness peer-to-peer store
+stays as a local cache; the iOS app and the browser fetch from Blossom, so
+files work everywhere.
 
-1. **Audit** what reads DAG history (heads, change ids, `covered_ids`) in
-   core, daemon, harness, replicas and app; confirm nothing user-facing
-   needs it.
-2. **Relay cursor** (RoostrRelay): `seq`, `after`, EOSE head. Backward
-   compatible; test against a local relay first.
-3. **Engine**: `Record`, merge, patches, hash; conversion from DAG state;
-   tests that merge converges under shuffled and repeated input.
-4. **Packs**: builder (harness), loader (daemon, web and iOS replicas),
-   fingerprints, Lite bucket fetch.
-5. **Switch per space** as devices update; delete legacy events.
-6. **Remove** DAG replay, bases, checkpoints, compaction and their code.
+The server list is the user's BUD-03 kind-10063 event, defaulting to the
+RoostrRelay origin (`https://roostr-relay.fly.dev`).
+
+Decisions (RoostrRelay implementation):
+
+- Uploader claims live in `blobs/<sha256>.meta` sidecars, not SQLite (the
+  relay's store is its own event log; no SQLite dependency was added).
+- Same bytes uploaded by several pubkeys keep one blob with one claim each;
+  `DELETE` drops the caller's claim (403 if it has none) and the bytes go
+  with the last claim. `GET /list/<pk>` must be signed by `<pk>`.
+- Auth `created_at` may be up to 60 s ahead (device clock skew); an
+  `expiration` tag is required. With an empty static allowlist the relay
+  is open, so any signer may upload, as with events.
+- Uploads require `Content-Length` (chunked is 411); `X-SHA-256` disagreeing
+  with the body is 409; an `x` tag not covering the body hash is 401.
+  `HEAD /upload` (BUD-06) preflights with `X-SHA-256`/`X-Content-Length`.
+- Descriptor `url` is `<proto>://<Host>/<sha256>` (no extension; blobs are
+  ciphertext), or `BLOSSOM_PUBLIC_URL/<sha256>` when that is set.
+
+### On a computer (`harness/src/blossom.ts`, `harness/src/files.ts`)
+
+An upload is encrypted (fresh key, 4 MiB AES-256-GCM frames, nonce = frame
+index big-endian) and PUT to the Blossom server - `GLON_BLOSSOM_URL`, else
+the first configured relay whose NIP-11 lists `blossom`, else
+`https://roostr-relay.fly.dev` - with a kind-24242 authorization; the File
+gets `blob_sha256`, `blob_key`, `blob_url`. A failed upload leaves the File
+peer-to-peer only. Reading: local store, then peers, then Blossom (decrypt,
+check `file_hash`, keep locally). `GLON_BLOSSOM_BACKFILL=1` uploads every
+local File lacking `blob_sha256` once at file-peer start.
+
+## Upgrading an older store
+
+Until December 2026 an object was a chain of content-addressed changes
+(`changes/`), folded now and then into bases (`bases/`, before them
+`checkpoints/`), and those were what synced. The daemon opens such a data
+folder by itself: with no `records/.converted`, the first start
+(`src/record_convert.odin`) replays every object once
+(`record_from_object_state`) and writes its record. Nothing in the old
+folders is written, moved or deleted. A device of the app converts its
+database the same way.
+
+- **Stamps**: every entry gets the time and author of the change that last
+  wrote it (`Replay_Hook`); keys a change removed become tombstones; what a
+  base holds gets the base's `updated_at` and device 0; positions come from
+  `pin_key_between` by bisection over each sibling list.
+- **Edits never sent** are kept, and go into the journal as patches of just
+  the entries they last wrote: nothing else of the old store is sent. Sync
+  catches up with the relay before any of it goes out, so a newer edit made
+  elsewhere wins, edits to an object vanished since are dropped, and one
+  binned since stays in the bin.
+- **An edit made offline on a base that was replaced since** (`core/bases.odin`
+  `base_classify`, `base_rebase`) is replayed on the current base, stamped no
+  earlier than that base: it wins over what the base held, never over
+  something written later.
+- **Damaged files** are skipped and named in the log, left where they are. An
+  object that does not replay is listed in the marker and the log. If a
+  record cannot be written (a full disk) the store stops instead of going on
+  without it; the next start converts again.
+- **Dry run**: `glon-odin records-check [objectId]` (offline, reads
+  `GLON_DATA`, changes nothing) converts every object, views it back and
+  compares.
+
+The events of the old sync (kinds 1078, 1079, 31078, 1080) are no longer
+read, written or deleted; those still on a relay stay there, encrypted.
+
+Test: `harness/src/old-store.test.ts` opens a folder written by the last
+store of that kind (`fixtures/old-store.tgz`).
 
 ## Open questions
 
 - Pack interval: 6 h / 2,000 patches is a starting point; tune after
   measuring patch volume per space.
-- Who builds the personal stream's pack when no computer is online for
-  days (only browsers and phones)? Proposal: any full copy may, including a
-  browser with a full replica; the newest announcement wins.
 - Whether to keep a short **local** history per object (last N patches) for
-  a future "what changed" view. Cheap, never synced.
+  a "what changed" view. Cheap, never synced.

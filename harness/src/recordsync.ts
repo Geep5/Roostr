@@ -7,9 +7,9 @@
  * identity.ts, shared-spaces.ts. Per stream:
  *
  *   - Journal -> relay, once the stream was read to its head: every unsent
- *     patch as kind 1081 (NIP-44 of the
- *     base64 Patch bytes, `c`-chunked past 40k chars), every local vanish as
- *     kind 1082 ({object_id}); acknowledged to the daemon on the relay's OK.
+ *     patch as kind 1081 (NIP-44 of the base64 Patch bytes, `c`-chunked past
+ *     40k chars), every local vanish as kind 1082 ({object_id}); acknowledged
+ *     to the daemon on the relay's OK.
  *   - Relay -> store: REQ `after` the stored cursor, paged; EVENT `seq` and
  *     EOSE `head` advance the cursor (held below a half-received chunk
  *     group); a live `after` subscription follows, and a seq gap re-pages.
