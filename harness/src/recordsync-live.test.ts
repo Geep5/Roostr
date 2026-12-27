@@ -1,6 +1,6 @@
 /**
- * Record mode carries live progress (kind 25078) and live-line signals
- * (kind 25079) like legacy sync: a fake relay (one Bun WebSocket server on
+ * Record sync carries live progress (kind 25078) and live-line signals
+ * (kind 25079): a fake relay (one Bun WebSocket server on
  * localhost) and a faked daemon API; no vault, no real relay.
  */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
@@ -10,8 +10,9 @@ import { join } from "node:path";
 import { finalizeEvent, getPublicKey, nip44, type Event, type Filter } from "nostr-tools";
 import * as api from "./api";
 import * as auth from "./local-api-auth";
-import { blindObjectId, blindShared, loadIdentity, type Identity } from "./nostrsync";
+import { blindObjectId, loadIdentity, type Identity } from "./identity";
 import { startRecordSync, type RecordSync } from "./recordsync";
+import { blindShared } from "./shared-spaces";
 import type { LiveEvent, LiveSignal } from "./types";
 
 const sk = new Uint8Array(32).fill(1);
@@ -187,7 +188,7 @@ afterEach(async () => {
 	await rm(root, { recursive: true, force: true });
 });
 
-test("record mode: local progress goes out as kind 25078, another device's comes in, own echoes are dropped", async () => {
+test("local progress goes out as kind 25078, another device's comes in, own echoes are dropped", async () => {
 	await start(false);
 	expect(relay.ephemeralFilters()).toEqual([{ kinds: [25078, 25079], authors: [pk], since: expect.any(Number) }]);
 
@@ -208,7 +209,7 @@ test("record mode: local progress goes out as kind 25078, another device's comes
 	expect(mutations).toEqual([{ action: "live_publish", event: other, origin: "relay" }]);
 });
 
-test("record mode: local signals go out as kind 25079, another device's answer comes in, echoes and strangers are dropped", async () => {
+test("local signals go out as kind 25079, another device's answer comes in, echoes and strangers are dropped", async () => {
 	await start(false);
 	handlers.signal!({ ...SIGNAL, session: "s2" }, "relay", "");
 	handlers.signal!(SIGNAL, "local", "");
@@ -225,7 +226,7 @@ test("record mode: local signals go out as kind 25079, another device's answer c
 	expect(mutations).toEqual([{ action: "signal_publish", event: answer, origin: "relay" }]);
 });
 
-test("record mode: a shared space's progress and signals travel under its key and stream tag", async () => {
+test("a shared space's progress and signals travel under its key and stream tag", async () => {
 	await start(true);
 	expect(relay.ephemeralFilters()).toEqual([
 		{ kinds: [25078, 25079], authors: [pk], since: expect.any(Number) },
@@ -256,7 +257,7 @@ test("record mode: a shared space's progress and signals travel under its key an
 	]);
 });
 
-test("record mode: the progress subscription comes back after the relay drops the connection", async () => {
+test("the progress subscription comes back after the relay drops the connection", async () => {
 	await start(false);
 	// Real sockets: the client's own reconnect delay (1 s) runs on the real clock.
 	relay.drop();

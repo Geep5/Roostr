@@ -13,7 +13,7 @@
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { finalizeEvent } from "nostr-tools";
-import type { Identity } from "./nostrsync";
+import type { Identity } from "./identity";
 
 export const FRAME = 4 * 1024 * 1024;
 export const TAG = 16;

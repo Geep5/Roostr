@@ -16,7 +16,8 @@ import { CredentialError, checkCredential, connectCredential, disconnectCredenti
 import { scoreAgain } from "./jev";
 import { ensureBlob, blobDir, mimeOf, storeUpload } from "./files";
 import { apiFetch, authorizeLocalRequest, localCors, localPreflight, sessionOrigin, validLocalHost } from "./local-api-auth";
-import { loadIdentity, type SpaceJoinLink } from "./nostrsync";
+import { loadIdentity } from "./identity";
+import type { SpaceJoinLink } from "./join-requests";
 import { OwnerPairing } from "./owner-pairing";
 import { passDeliver, passWatch } from "./pass";
 import { readProfile, writeProfile, type NostrProfile } from "./profile";
@@ -302,17 +303,17 @@ export function startAuthServer(served: Set<string>): void {
 					return json({ path: out.trim().replace(/\/$/, "") });
 				}
 				if (req.method === "GET" && url.pathname === "/join-requests") {
-					const { listJoinRequests } = await import("./nostrsync");
+					const { listJoinRequests } = await import("./join-requests");
 					return json({ requests: await listJoinRequests() });
 				}
 				if (req.method === "POST" && url.pathname === "/join-requests/send") {
-					const { sendJoinRequest } = await import("./nostrsync");
+					const { sendJoinRequest } = await import("./join-requests");
 					await sendJoinRequest(await req.json() as SpaceJoinLink);
 					return json({ ok: true });
 				}
 				if (req.method === "POST" && url.pathname === "/join-requests/clear") {
 					const body = (await req.json()) as { key?: string };
-					const { clearJoinRequest } = await import("./nostrsync");
+					const { clearJoinRequest } = await import("./join-requests");
 					await clearJoinRequest(body.key ?? "");
 					return json({ ok: true });
 				}

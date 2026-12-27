@@ -1,6 +1,6 @@
 /**
- * Record-mode sync end to end (docs/state-objects.md "Device flows"): a
- * local RoostrRelay (relay + Blossom) and four daemons in record mode with
+ * Record sync end to end (docs/state-objects.md "Device flows"): a
+ * local RoostrRelay (relay + Blossom) and four daemons with
  * temp GLON_DATA and one identity, each with its own `bun run sync`
  * (recordsync.ts) as a subprocess. Device A builds packs; B, C and D never do.
  *
@@ -14,7 +14,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateSecretKey, getPublicKey } from "nostr-tools";
-import { blindShared } from "./nostrsync";
+import { blindShared } from "./shared-spaces";
 import { CursorRelay } from "./relay-cursor";
 import { PATCH_KIND, type PackAnnouncement } from "./recordsync";
 import { binaries, Device, fixtureRunnable, newestAnnouncement, shareSpace, startRelay, waitFor, type LocalRelay } from "./recordsync-fixture";

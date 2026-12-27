@@ -14,7 +14,7 @@
  *
  * Signals go out through the store (`signal_publish`), whose sync daemon
  * carries them to the relays, and come in as its `signal` frames. Trust is
- * the signer (nostrsync.ts `signalScope`): a viewer of this account (scope
+ * the signer (ephemeral.ts `signalScope`): a viewer of this account (scope
  * "") sees every run; a member of a shared space only runs on that space's
  * objects. Viewers are kept per (scope, device), so nobody can borrow another
  * scope's line by naming its device.

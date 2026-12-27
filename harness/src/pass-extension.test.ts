@@ -390,7 +390,7 @@ test("pipe messages are the account's own: self-encrypted, signed, tagged for th
 	expect(sealed.pubkey).toBe(id.pk);
 	expect(sealed.created_at).toBe(1_700_000_000);
 	expect(sealed.tags).toEqual([["c", "client-1"], ["m", "machine-9"]]);
-	// The host reads it the way harness/src/nostrsync.ts self-encrypts.
+	// The host reads it the way harness/src/identity.ts self-encrypts.
 	const hostKey = nip44.getConversationKey(sk, getPublicKey(sk));
 	expect(JSON.parse(nip44.decrypt(sealed.content, hostKey))).toEqual({ type: "req", id: "r1", method: "GET", path: "/api/settings", body: null });
 	expect(remote.requestTags("client-1")).toEqual([["c", "client-1"]]);

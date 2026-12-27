@@ -100,7 +100,7 @@ process.exit(0);
 test.skipIf(!existsSync(BIN))("a day repeat's Run: the turn in its own chat, Waiting until the occurrence completes, the same Run on Retry, then Done", async () => {
 	const port = freePort();
 	writeFileSync(join(root, "harness.json"), JSON.stringify({ version: 1, agents: [], machineId: "test-machine" }));
-	const env = { ...process.env, GLON_DATA: root, GLON_API: `http://127.0.0.1:${port}`, GLON_RECORDS: "1" };
+	const env = { ...process.env, GLON_DATA: root, GLON_API: `http://127.0.0.1:${port}` };
 	const daemon = Bun.spawn([BIN, "serve", String(port)], { env, stdout: "ignore", stderr: "ignore" });
 	try {
 		const run = Bun.spawn(["bun", "-e", SCRIPT], { env, stdout: "pipe", stderr: "pipe" });

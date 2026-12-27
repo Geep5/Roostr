@@ -16,7 +16,7 @@ import { RTCPeerConnection, type RTCDataChannel } from "werift";
 import { createObject, deleteField, iv, lv, queryAll, setField, str, sv, type ObjectJSON, type QueryRow, type ValueJSON } from "./api";
 import { RemoteReadFailed, blossomServer, encryptBlob, fetchFromBlossom, obtainBlob, upload, type BlobRef } from "./blossom";
 import { machines } from "./machine";
-import { dataRoot, loadIdentity, type Identity } from "./nostrsync";
+import { dataRoot, loadIdentity, type Identity } from "./identity";
 import { machineId } from "./roster";
 
 export const FILE_TYPE = "file";

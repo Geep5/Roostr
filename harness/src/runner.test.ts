@@ -47,7 +47,7 @@ console.log(JSON.stringify({ reply, posted }));
 
 test.skipIf(!existsSync(BIN))("an answer written alongside the turn's last tool call is posted when the turn then says nothing", async () => {
 	const port = freePort();
-	const env = { ...process.env, GLON_DATA: root, GLON_API: `http://127.0.0.1:${port}`, GLON_RECORDS: "1" };
+	const env = { ...process.env, GLON_DATA: root, GLON_API: `http://127.0.0.1:${port}` };
 	const daemon = Bun.spawn([BIN, "serve", String(port)], { env, stdout: "ignore", stderr: "ignore" });
 	try {
 		const turn = Bun.spawn(["bun", "-e", TURN], { env: { ...env, QUESTION: "answer alongside a tool: Work on the Wizards of the Coast pitch deck." }, stdout: "pipe", stderr: "pipe" });
@@ -81,7 +81,7 @@ console.log(JSON.stringify({ first, second, posted }));
 
 test.skipIf(!existsSync(BIN))("a turn woken after its message was already answered ends quietly, without asking the model", async () => {
 	const port = freePort();
-	const env = { ...process.env, GLON_DATA: root, GLON_API: `http://127.0.0.1:${port}`, GLON_RECORDS: "1" };
+	const env = { ...process.env, GLON_DATA: root, GLON_API: `http://127.0.0.1:${port}` };
 	const daemon = Bun.spawn([BIN, "serve", String(port)], { env, stdout: "ignore", stderr: "ignore" });
 	try {
 		const turn = Bun.spawn(["bun", "-e", TWICE], { env, stdout: "pipe", stderr: "pipe" });

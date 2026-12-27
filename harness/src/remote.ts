@@ -3,7 +3,7 @@
  * reaches this computer's store over the account's relays.
  *
  * Kind 25081 (ephemeral), content NIP-44 self-encrypted with the account
- * key (the same conversation key as nostrsync.ts), signed by it: only the
+ * key (the conversation key of identity.ts), signed by it: only the
  * account's own key is heard - holding the key is the access. A client
  * tags everything it sends `["c", <client id>]`, a request to one computer
  * also `["m", <machine_id>]`; every answer carries the client's `c`.
@@ -33,7 +33,7 @@ import { hostname } from "node:os";
 import { API, apiFetch, deleteField, flag, setField, str, sv } from "./api";
 import { websiteRequest } from "./websites";
 import { MAIN_KEY, ownMachine } from "./machine";
-import { loadIdentity, type Identity } from "./nostrsync";
+import { loadIdentity, type Identity } from "./identity";
 import { passRequest } from "./pass";
 import { browserAct, type BrowserTurn } from "./pass-browser";
 import { machineId } from "./roster";

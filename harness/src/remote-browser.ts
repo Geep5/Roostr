@@ -8,7 +8,7 @@
 
 import { SimplePool, finalizeEvent, nip44, verifyEvent, type Event, type Filter } from "nostr-tools";
 import type { BrowserTurn } from "./pass-browser";
-import { loadIdentity, type Identity } from "./nostrsync";
+import { loadIdentity, type Identity } from "./identity";
 import { REMOTE_KIND, listenRemote, pacedSend } from "./remote";
 
 const REQUEST_TIMEOUT_MS = 60_000;

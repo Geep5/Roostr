@@ -1,12 +1,10 @@
 /**
- * Record-mode sync (docs/state-objects.md "Patches", "Relay cursor",
- * "Packs", "Device flows"), used by `bun run sync` instead of the legacy
- * change/base protocol (nostrsync.ts) when the daemon runs with
- * GLON_RECORDS=1.
+ * Sync (docs/state-objects.md "Patches", "Relay cursor", "Packs", "Device
+ * flows"): what `bun run sync` runs beside the store.
  *
  * Streams: the personal stream (this identity's events without an `s` tag)
- * and one per shared space (`s` = the blinded space tag), keyed and blinded
- * exactly like legacy deltas (nostrsync.ts helpers). Per stream:
+ * and one per shared space (`s` = the blinded space tag). Keys and blinding:
+ * identity.ts, shared-spaces.ts. Per stream:
  *
  *   - Journal -> relay: every unsent patch as kind 1081 (NIP-44 of the
  *     base64 Patch bytes, `c`-chunked past 40k chars), every local vanish as
@@ -26,9 +24,9 @@
  *     honours the author's own) and the previous pack blob too.
  *
  * Live progress (kind 25078) and live-line signals (kind 25079) ride the
- * same relay connection through nostrsync.ts's EphemeralBridge, exactly as
- * in legacy mode: this computer's frames out, other devices' frames into
- * the store, under this identity's key or the owning shared space's.
+ * same relay connection through EphemeralBridge (ephemeral.ts): this
+ * computer's frames out, other devices' frames into the store, under this
+ * identity's key or the owning shared space's.
  *
  * Space keys - the keyring backup that carries them between this account's
  * devices, the allowlist, invites and wraps - ride it too (space-keys.ts).
@@ -41,7 +39,9 @@ import { finalizeEvent, nip44, verifyEvent, type Event } from "nostr-tools";
 import { API, apiFetch, subscribe } from "./api";
 import { blossomServer, deleteBlob, download, sha256Hex, upload } from "./blossom";
 import { servesHere } from "./machine";
-import { blindObjectId, blindShared, EphemeralBridge, loadIdentity, loadSharedSpaces, loadSpaceMap, localVanished, type Identity, type SharedSpace } from "./nostrsync";
+import { EphemeralBridge } from "./ephemeral";
+import { blindObjectId, loadIdentity, type Identity } from "./identity";
+import { blindShared, loadSharedSpaces, loadSpaceMap, localVanished, type SharedSpace } from "./shared-spaces";
 import { SpaceKeys } from "./space-keys";
 import { decryptPack, encryptPack } from "./pack";
 import { CursorRelay, type CursorFilter, type SeqEvent } from "./relay-cursor";
@@ -156,19 +156,15 @@ interface StoredCursor {
 	stream?: string;
 }
 
-/**
- * Which protocol the daemon speaks: "records" when /api/records/status
- * answers, "legacy" when it refuses (DAG mode). Waits up to `waitMs` for a
- * daemon that is not up yet, then assumes legacy.
- */
-export async function daemonSyncMode(waitMs = 60_000): Promise<"records" | "legacy"> {
+/** Resolves once the store answers; throws after `waitMs` without an answer. */
+export async function waitForStore(waitMs = 60_000): Promise<void> {
 	const deadline = Date.now() + waitMs;
 	for (;;) {
 		try {
-			const res = await apiFetch(`${API}/api/records/status`);
-			return res.ok ? "records" : "legacy";
-		} catch {
-			if (Date.now() > deadline) return "legacy";
+			await daemonGet("/api/records/status");
+			return;
+		} catch (err) {
+			if (Date.now() > deadline) throw err;
 			await Bun.sleep(1000);
 		}
 	}
@@ -554,7 +550,7 @@ export class RecordSync {
 	private objectTags(run: StreamRun, objectId: string): string[][] {
 		const space = run.stream.space;
 		if (!space) return [["h", blindObjectId(this.id, objectId)], ["v", "1"]];
-		// `h` = the space tag and `owner` as legacy deltas: the owner's space deletion (kind 5 by `h`) covers these too.
+		// `h` = the space tag and `owner`: the owner's space deletion (kind 5 by `h`) covers these.
 		return [["h", blindShared(space.keyHex, objectId)], ["s", space.spaceTag], ["h", space.spaceTag], ["owner", space.owner ?? this.id.pk], ["v", "1"]];
 	}
 

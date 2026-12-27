@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { VanishedEntry } from "./api";
-import type { Keyring } from "./nostrsync";
+import type { Keyring } from "./shared-spaces";
 import { mergeKeyrings } from "./space-keys";
 
 const key = (c: string): string => c.repeat(64);

@@ -1,7 +1,7 @@
 /**
  * Space keys between this account's devices and each space's members, as
- * record-mode sync (recordsync.ts) carries them; legacy sync does the same
- * inside nostrsync.ts, the app's replica in roostr-replica/src/sync/spaces.rs.
+ * record sync (recordsync.ts) carries them; the app's replica does the same in
+ * roostr-replica.
  *
  *   - Keyring backup: channel-keys.json, NIP-44 to this identity, as one
  *     replaceable event (kind 30078, d = roostr-keyring), published at start
@@ -23,24 +23,19 @@ import { unwrapEvent, wrapEvent } from "nostr-tools/nip59";
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { API, apiFetch, type VanishedEntry } from "./api";
 import { sha256Hex } from "./blossom";
-import {
-	ALLOWLIST_D,
-	ALLOWLIST_KIND,
-	dataRoot,
-	INVITE_RUMOR_KIND,
-	JOINREQ_RUMOR_KIND,
-	KEYRING_D,
-	KEYRING_KIND,
-	localVanished,
-	npubToHex,
-	readKeyring,
-	recordJoinRequest,
-	WRAP_KIND,
-	WRAP_LOOKBACK_S,
-	type Identity,
-	type Keyring,
-	type SharedSpace,
-} from "./nostrsync";
+import { dataRoot, npubToHex, type Identity } from "./identity";
+import { JOINREQ_RUMOR_KIND, recordJoinRequest } from "./join-requests";
+import { localVanished, readKeyring, type Keyring, type SharedSpace } from "./shared-spaces";
+
+/** NIP-59 gift wrap: space-key invites and join requests, addressed by npub. */
+const WRAP_KIND = 1059;
+const INVITE_RUMOR_KIND = 24891;
+/** Gift wraps randomize created_at up to ~2 days back; look back further. */
+const WRAP_LOOKBACK_S = 3 * 86_400;
+const KEYRING_KIND = 30078;
+const KEYRING_D = "roostr-keyring";
+const ALLOWLIST_KIND = 30100;
+const ALLOWLIST_D = "roostr-allowlist";
 
 /** The relay connection the duties ride; `publish` throws when the relay refuses. */
 export interface KeysRelay {
@@ -92,7 +87,7 @@ function ledgerPath(): string {
 	return `${dataRoot()}/space-keys-sync.json`;
 }
 
-/** The ledger; on a vault converted from legacy sync, seeded once from its state so old wraps are not handled twice. */
+/** The ledger; on a computer upgraded from the old change sync, seeded once from that sync's state so old wraps are not handled twice. */
 async function readLedger(): Promise<Ledger> {
 	try {
 		const saved = (await Bun.file(ledgerPath()).json()) as Partial<Ledger>;

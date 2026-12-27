@@ -38,7 +38,6 @@ import { KEEP_ALL_SWEEP_MS, keepAllFiles } from "./keep-files";
 import { holdSingleInstance } from "./single-instance";
 import { machineId, readRoster, setEnabled } from "./roster";
 import { startLiveLines } from "./rtc";
-import { vanishOnRelays } from "./nostrsync";
 import { MACHINE_TYPE, agentRunsOn, agentServedHere, invalidateServing, publishMachine, seedComputerProperties, serverOf, servesHere } from "./machine";
 import { CAPABILITY_TYPE } from "./capabilities";
 import { SKILLS_KEY, machineSkillKeys } from "./skills";
@@ -1059,11 +1058,10 @@ async function ask(): Promise<void> {
 }
 
 /**
- * Real deletion. `delete` only tombstones: the change files stay on disk and
- * on the relays, and the union reconcile keeps bringing them back. `vanish`
- * purges the files, records the object in the synced ledger (so no device
- * republishes it and no relay copy is accepted back), then asks the relays to
- * drop the events with NIP-09.
+ * Real deletion. `delete` only moves an object to the bin: its record stays
+ * on every device. `vanish` purges the record and its unsent patches here and
+ * lists the object in the synced ledger; sync announces it (kind 1082), so
+ * every other device purges its copy and accepts none back.
  */
 async function vanish(): Promise<void> {
 	const args = process.argv.slice(3).filter((a) => a !== "--yes");
@@ -1083,8 +1081,7 @@ async function vanish(): Promise<void> {
 		if (ids.length > 10) console.log(`  … and ${ids.length - 10} more`);
 		return;
 	}
-	// One ledger change and one relay pass for the whole set: a per-object
-	// loop would mean a store rebuild and three relay round trips each.
+	// One ledger change per batch: a per-object loop would rebuild the store each time.
 	const VANISH_CHUNK = 250;
 	let purged = 0;
 	for (let i = 0; i < ids.length; i += VANISH_CHUNK) {
@@ -1096,10 +1093,7 @@ async function vanish(): Promise<void> {
 			console.error(`[vanish] batch of ${batch.length} failed: ${err instanceof Error ? err.message : err}`);
 		}
 	}
-	console.log(`[vanish] purged ${purged}/${ids.length} object(s) locally; ledger updated`);
-	const { events, requests } = await vanishOnRelays(ids);
-	console.log(`[vanish] relays: ${events} event(s) found, ${requests} NIP-09 request(s) published`);
-	console.log("[vanish] note: kind 5 is advisory — relays SHOULD honour it, archival indexers may not.");
+	console.log(`[vanish] purged ${purged}/${ids.length} object(s) locally; ledger updated, sync tells the other devices`);
 }
 
 const cmd = process.argv[2];

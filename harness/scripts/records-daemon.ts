@@ -1,12 +1,12 @@
 /**
- * A record-mode daemon's relay for the Rust replica's interop test
+ * A daemon and its relay for the Rust replica's interop test
  * (RoostrWebsite `roostr-replica` tests/records.rs
  * `a_replica_reaches_the_daemons_root`):
  *
  *   bun scripts/records-daemon.ts            # prints `export RECORDS_DAEMON_…=…`, keeps running
  *   eval "$(…)"; cargo test -p roostr-replica --test records -- --ignored a_replica_reaches_the_daemons_root
  *
- * A local RoostrRelay (relay + Blossom) and one record-mode daemon (temp
+ * A local RoostrRelay (relay + Blossom) and one daemon (temp
  * GLON_DATA, throwaway key, its own `bun src/sync.ts` as the pack builder)
  * with synthetic edits in the personal stream and one shared space: pages
  * with blocks and notes, a first pack per stream, more edits, a second pack
@@ -23,7 +23,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateSecretKey, getPublicKey, nip19, nip44 } from "nostr-tools";
-import { blindShared } from "../src/nostrsync";
+import { blindShared } from "../src/shared-spaces";
 import { PATCH_KIND } from "../src/recordsync";
 import { binaries, Device, newestAnnouncement, shareSpace, startRelay, waitFor } from "../src/recordsync-fixture";
 import { CursorRelay } from "../src/relay-cursor";
@@ -62,7 +62,7 @@ try {
 	await device.startDaemon(odinBin);
 	const { spaceId, keyHex } = await shareSpace(device, [device], pk, "Shared");
 	const streams = [
-		// The personal `d`: nostrsync.ts blindObjectId (the secret key's bytes as the prefix).
+		// The personal `d`: identity.ts blindObjectId (the secret key's bytes as the prefix).
 		{ name: "personal", select: `exclude=${spaceId}`, channel: "", d: new Bun.CryptoHasher("sha256").update(sk).update("stream:personal").digest("hex").slice(0, 16), key: nip44.getConversationKey(sk, pk) },
 		{ name: "space", select: `space=${spaceId}`, channel: spaceId, d: blindShared(keyHex, `space:${spaceId}`), key: Uint8Array.from(Buffer.from(keyHex, "hex")) },
 	];

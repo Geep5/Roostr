@@ -1,7 +1,7 @@
 /**
- * Record-mode devices against a local RoostrRelay (relay + Blossom), for
+ * Devices syncing records against a local RoostrRelay (relay + Blossom), for
  * recordsync.test.ts and scripts/records-daemon.ts: binaries, the relay,
- * record-mode daemons with temp GLON_DATA and their `bun src/sync.ts`.
+ * daemons with temp GLON_DATA and their `bun src/sync.ts`.
  * Never the production relay, never ~/.glon.
  *
  * Binaries: GLON_ODIN_BIN / ROOSTR_RELAY_BIN, else built from this repo and
@@ -92,7 +92,7 @@ export async function newestAnnouncement(relayUrl: string, d: string, key: Uint8
 	}
 }
 
-/** One record-mode daemon (temp GLON_DATA) and its sync loop. */
+/** One daemon (temp GLON_DATA) and its sync loop. */
 export class Device {
 	readonly name: string;
 	readonly data: string;
@@ -124,7 +124,7 @@ export class Device {
 	async startDaemon(bin: string): Promise<void> {
 		this.port = await freePort();
 		const log = Bun.file(this.daemonLog);
-		this.daemon = Bun.spawn([bin, "serve", String(this.port)], { env: { ...process.env, GLON_DATA: this.data, GLON_RECORDS: "1" }, stdout: log, stderr: log });
+		this.daemon = Bun.spawn([bin, "serve", String(this.port)], { env: { ...process.env, GLON_DATA: this.data }, stdout: log, stderr: log });
 		await waitFor(`${this.name} daemon`, async () => existsSync(join(this.data, "api-token")) && (await this.fetch("/api/records/status")).ok);
 	}
 
