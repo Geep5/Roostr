@@ -1,7 +1,7 @@
 package abi
 
 // Bounded byte/JSON ABI shared by every host build of the engine: the browser
-// WASM module (wasm/) and the static library linked by Swift/C hosts (native/).
+// WASM module (wasm/) and the static library the app's native builds link (native/).
 // The host writes one UTF-8 JSON request {method, payload} into the reserved
 // buffer, executes it, reads the {result} or {error} envelope, then resets.
 

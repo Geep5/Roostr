@@ -1,7 +1,8 @@
 package main
 
-// Static-library entry for Swift/C hosts (iOS, macOS). No runtime main runs in
-// a library, so the host calls core_init once before any other abi export.
+// Static-library entry for native hosts (iOS, macOS; RoostrWebsite's
+// roostr-engine crate). No runtime main runs in a library, so the host calls
+// core_init once before any other abi export.
 
 import "base:runtime"
 import "../abi"

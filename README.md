@@ -83,12 +83,11 @@ first whenever that is missing or older than its sources (Rust's
 ### Toolchain
 
 Engine artifacts are built with **Odin `dev-2026-07`** (`odin version` →
-`dev-2026-07:819fdc7a8`, Homebrew `odin` 2026-07a). Both build scripts record
-the compiler in their manifests (`RoostrWebsite/static/engine-core.json`,
-`RoostrIOS/Vendor/glon-core.json`); a different compiler produces different
-artifact hashes, so rebuild and commit the artifacts from the pinned version
-or bump this line together with them. Tagged releases carry the same
-fingerprints in their notes.
+`dev-2026-07:819fdc7a8`, Homebrew `odin` 2026-07a). `build-wasm.mjs` records
+the compiler in its manifest (`RoostrWebsite/static/engine-core.json`); a
+different compiler produces a different artifact hash, so rebuild and commit
+the artifact from the pinned version or bump this line together with it.
+Tagged releases carry the same fingerprint in their notes.
 
 ## Layout
 
@@ -98,17 +97,15 @@ core/          shared Odin protobuf codec, replay, query, mutation planning,
                and the receive-side sync session (reassembly, cursor, replay groups)
 abi/           bounded byte/JSON request ABI shared by every host build
 wasm/          browser entry (js_wasm32) for the abi
-native/        static-library entry (core_init) for Swift/C hosts
+native/        static-library entry (core_init): the app's roostr-engine crate builds and
+               links it on macOS and iOS (its build.rs)
 build-wasm.mjs emits RoostrWebsite/static/engine.wasm plus source/hash manifest
-build-xcframework.mjs
-               emits RoostrIOS/Vendor/Glon.xcframework (iOS, simulator, macOS) plus manifest
 src/           native disk store, authenticated HTTP/SSE, identity and key files
 harness/       Bun services: independent Nostr sync; optional agent/tool harness
 ../RoostrWebsite/
                canonical UI: one Rust app (app/, on NSH) for the Mac, the iPhone and,
                as wasm, roostr.space; paired-daemon and browser-replica backends
                (no mirrored UI source in this repository)
-../RoostrIOS/  Swift host: GlonCore actor over the xcframework, SwiftUI shell
 ```
 
 ## API
@@ -453,7 +450,7 @@ other space gets them, and copies there that nobody edited are removed.
 - Native/WASM codec, replay, query, mutation and wire fixtures are in `core/` and
   `query_tests/`, with Rust runners in `RoostrWebsite/gpui/crates/roostr-engine/tests/`
   (`parity.rs`, `query.rs`, `abi.rs` through the native binding; `web.rs` loads the
-  site's `engine.wasm` in a browser) and Swift runners under `RoostrIOS/Tests/`.
+  site's `engine.wasm` in a browser).
   `core/nip44_vectors.json` is the official NIP-44 vector set;
   `core/wire_fixtures.json` was produced by the TypeScript reference so the
   engine is held to the bytes already on the relays.
