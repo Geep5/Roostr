@@ -39,8 +39,8 @@ import { CODE_STYLE, INPUTS_KEY, NOT_LOADED, SHIPPED_TOOLS, automatedError, comp
 import { dispatchTool, runObjectToolFor, type ToolContext, type Toolset } from "./tools";
 
 export const TOOLS_KEY = "tools";
-/** The built-ins every new agent lists in its Tools: it can run commands and fetch the web. */
-export const DEFAULT_AGENT_TOOLS = ["shell_exec", "web_fetch"];
+/** The built-ins every new agent lists in its Tools: it can run commands, fetch the web and use the person's Chrome. */
+export const DEFAULT_AGENT_TOOLS = ["shell_exec", "web_fetch", "browser"];
 const BUILTIN_KEY = "tool_builtin";
 const SOURCE_AT_KEY = "tool_source_at";
 /** "object": a built-in whose object's code is what runs (every built-in a current harness writes). */

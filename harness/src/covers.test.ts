@@ -383,7 +383,7 @@ test("every space you own gets a blank OpenAI credential served here, the Cover 
 	objects.delete(CRED);
 	objects.delete("rel-cover");
 	// The space's built-in Tools, as every space has them.
-	for (const name of ["shell_exec", "web_fetch", "object_get"]) objects.set(`tool-${name}`, object(`tool-${name}`, "tool", { name: sv(name), tool_builtin: { boolValue: true } }));
+	for (const name of ["shell_exec", "web_fetch", "browser", "object_get"]) objects.set(`tool-${name}`, object(`tool-${name}`, "tool", { name: sv(name), tool_builtin: { boolValue: true } }));
 	await seedSpaceDefaults();
 	const cred = objects.get(CRED)!;
 	expect(cred.typeKey).toBe("credential");
@@ -398,7 +398,7 @@ test("every space you own gets a blank OpenAI credential served here, the Cover 
 	expect(objects.get(`rel-cover_y-${SPACE}`)!.fields).toMatchObject({ key: sv("cover_y"), name: sv("Cover position"), format: sv("number") });
 	// Its "<Space> Space" agent can run commands and fetch the web, like every new agent.
 	const tools = objects.get(`space-agent-${SPACE}`)!.fields.tools?.valuesValue?.items.map((i) => i.linkValue?.targetId);
-	expect(tools).toEqual(["tool-shell_exec", "tool-web_fetch"]);
+	expect(tools).toEqual(["tool-shell_exec", "tool-web_fetch", "tool-browser"]);
 	// What a reaction means is the space's to say: the Reaction type and its Emoji and Agent, sectioned - but no Reactions.
 	expect(objects.get(`type-reaction-${SPACE}`)!.fields).toMatchObject({ channel: sv(SPACE), key: sv("reaction"), name: sv("Reaction"), layout: sv("page") });
 	expect(objects.get(`rel-emoji-${SPACE}`)!.fields).toMatchObject({ key: sv("emoji"), name: sv("Emoji"), format: sv("shorttext"), role: sv("setup"), maxCount: { intValue: 1 } });
