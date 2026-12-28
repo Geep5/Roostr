@@ -4,7 +4,7 @@
  *
  * Streams: the personal stream (this identity's events without an `s` tag)
  * and one per shared space (`s` = the blinded space tag); that of a space
- * keyed here but joined by nobody is only read. Keys and blinding:
+ * keyed here but joined by nobody is read and passed on to the personal one. Keys and blinding:
  * identity.ts, shared-spaces.ts. Per stream:
  *
  *   - Journal -> relay, once the stream was read to its head: every unsent
@@ -187,7 +187,10 @@ interface Stream {
 	/** Daemon stream selection (records_sync.odin): `space=<id>` or `exclude=<shared ids>`. */
 	select: string;
 	writers: Set<string>;
-	/** Only read: what this computer writes there goes out in the personal stream, and it builds no packs of it. */
+	/**
+	 * Only read, and passed on: what arrives in it goes out again in the personal stream, which the
+	 * account's other devices all follow, as does what this computer writes there. No packs of it.
+	 */
 	readOnly: boolean;
 }
 
@@ -208,6 +211,14 @@ interface StreamRun {
 	groups: Map<string, ChunkGroup>;
 	announcement: { content: PackAnnouncement; createdAt: number } | null;
 	caughtUp: boolean;
+}
+
+/** The object a canonical Patch (base64) is for: its first field. */
+function patchObjectId(patch: string): string {
+	const bytes = Buffer.from(patch, "base64");
+	// Field 1, length-delimited; an id is shorter than the 128 bytes one length byte holds.
+	if (bytes[0] !== 0x0a || bytes[1] === undefined || bytes[1] > 127) throw new Error("a patch without an object id");
+	return bytes.subarray(2, 2 + bytes[1]).toString();
 }
 
 function streamFilter(stream: Stream): CursorFilter {
@@ -337,6 +348,8 @@ export class RecordSync {
 
 	/** Until a stream was read to its head once, nothing of it goes out (flush): keep trying, then send. */
 	private async firstCatchUp(label: string, run: StreamRun): Promise<void> {
+		// What the personal stream vanished meanwhile is not passed on to it again.
+		while (run.stream.readOnly && !this.stopped && !this.runs.get(PERSONAL)?.caughtUp) await Bun.sleep(200);
 		while (!this.stopped && this.runs.get(label) === run && !run.caughtUp) {
 			try {
 				await this.catchUp(run);
@@ -437,6 +450,7 @@ export class RecordSync {
 	}
 
 	private async apply(run: StreamRun, patches: string[], vanish: string[]): Promise<void> {
+		const passed: JournalItem[] = run.stream.readOnly ? vanish.map((objectId) => ({ id: "", objectId, space: "", vanish: true })) : [];
 		let start = 0;
 		while (start < patches.length || vanish.length > 0) {
 			let end = start;
@@ -444,8 +458,28 @@ export class RecordSync {
 			while (end < patches.length && (end === start || size + patches[end].length <= APPLY_BATCH_CHARS)) size += patches[end++].length;
 			const out = await daemonPost<{ applied: number; unchanged: number; vanished: number; refused: Refusal[] }>("/api/records/apply", { patches: patches.slice(start, end), vanish });
 			if (out.refused.length > 0) log(`[${run.stream.label.slice(0, 8)}] ${out.refused.length} patch(es) refused: ${[...new Set(out.refused.map((r) => r.reason))].join("; ")}`);
+			if (run.stream.readOnly) {
+				const refused = new Set(out.refused.map((r) => r.objectId));
+				for (const patch of patches.slice(start, end)) {
+					const objectId = patchObjectId(patch);
+					if (!refused.has(objectId)) passed.push({ id: "", objectId, space: "", patch });
+				}
+			}
 			start = end;
 			vanish = [];
+		}
+		await this.passOn(passed);
+	}
+
+	/** `items` into the personal stream as they are, stamps and all; a throw leaves the cursor, so they are read again. */
+	private async passOn(items: JournalItem[]): Promise<void> {
+		const personal = this.runs.get(PERSONAL);
+		if (!personal) return;
+		for (const item of items) {
+			for (const event of this.eventsFor(personal, item)) {
+				const result = await this.relay.publish(event);
+				if (!result.ok && !result.message.startsWith("duplicate")) throw new Error(`passing on ${item.objectId.slice(0, 8)}: ${result.message}`);
+			}
 		}
 	}
 

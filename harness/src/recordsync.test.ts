@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { generateSecretKey, getPublicKey } from "nostr-tools";
+import { generateSecretKey, getPublicKey, nip44 } from "nostr-tools";
 import { blindShared } from "./shared-spaces";
 import { CursorRelay } from "./relay-cursor";
 import { PATCH_KIND, type PackAnnouncement } from "./recordsync";
@@ -338,6 +338,7 @@ describe.skipIf(!fixtureRunnable)("record sync against a local relay", () => {
 			expect(ringOn(a)[alone].owner).toBeUndefined();
 			// As the keyring backup leaves it on another device: owned by this account.
 			const ring = JSON.parse(readFileSync(join(b.data, "channel-keys.json"), "utf8"));
+			expect(ringOn(c)[alone]).toBeUndefined();
 			ring.channels[alone] = { ...ringOn(a)[alone], owner: pk };
 			writeFileSync(join(b.data, "channel-keys.json"), JSON.stringify(ring), { mode: 0o600 });
 			await waitFor("B follows the space", async () => alone in (await b.json<Record<string, unknown>>("/api/records/cursors")), 60_000);
@@ -351,10 +352,13 @@ describe.skipIf(!fixtureRunnable)("record sync against a local relay", () => {
 
 			await a.mutate({ action: "set_field", object_id: task, key: "name", value: { stringValue: "renamed on A" } });
 			await waitFor("B has A's edit", async () => (await b.field(task, "name")) === "renamed on A");
-			// It went out in the personal stream.
+			// It went out in the personal stream, and so did B's note: that is all C reads of the space.
 			expect(await written()).toBe(sent);
+			await waitFor("C has the note", async () => (await c.field(task, "name")) === "renamed on A");
+			const own = async (): Promise<string[]> => (await reader.query([{ authors: [pk], kinds: [PATCH_KIND], limit: 1000 }])).events.filter(({ event }) => !event.tags.some(([name]) => name === "s")).map(({ event }) => nip44.decrypt(event.content, nip44.getConversationKey(sk, pk)));
+			expect((await own()).some((patch) => Buffer.from(patch, "base64").includes("made on B"))).toBe(true);
 			await b.mutate({ action: "vanish", object_id: task });
-			await waitFor("A drops what B vanished", async () => (await a.fetch(`/api/objects/${task}`)).status === 404);
+			for (const device of [a, c]) await waitFor(`${device.name} drops what B vanished`, async () => (await device.fetch(`/api/objects/${task}`)).status === 404);
 			// A only reads that stream: it builds no pack of it.
 			reader.shutdown();
 			expect(await newestAnnouncement(relayUrl, tag, Uint8Array.from(Buffer.from(key, "hex")))).toBeNull();

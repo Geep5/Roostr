@@ -65,7 +65,7 @@ export interface KeyedSpaces {
 	/**
 	 * Keyed here but joined by nobody: they sync in the personal stream. This account's other
 	 * devices, which got the key from the keyring backup, write them under the space key, so
-	 * that stream is read too.
+	 * that stream is read too, and passed on.
 	 */
 	unshared: Map<string, SharedSpace>;
 }

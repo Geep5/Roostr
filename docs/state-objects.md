@@ -498,8 +498,9 @@ hidden from untyped queries, object lists and the graph like the vanish
 ledger):
 
   A space keyed here but joined by nobody syncs in the personal stream; its own
-  stream is only read (no patches out, no packs), because the account's other
-  devices, holding the key from the keyring backup, write the space there.
+  stream is only read (no packs) and passed on to the personal one, because the
+  account's other devices, holding the key from the keyring backup, write the
+  space there, and a computer from before this reads the personal stream alone.
 - `__directory__` (no `channel`: the personal stream) - one field
   `space:<spaceId>` per live space: Map `{name, icon, created}` (`icon` =
   `iconImage` when set, else `iconEmoji`; `created` = the space's createdAt),
