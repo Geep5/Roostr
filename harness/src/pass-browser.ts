@@ -8,7 +8,9 @@
  * start it - then opens a WebSocket to this harness with it
  * (authserver.ts `/pass/browser`). The socket stays open while Chrome runs,
  * whatever its windows do; the extension reconnects with backoff when it
- * drops. One Chrome at a time: a new link replaces the old one.
+ * drops. Each Chrome profile with Roostr Ext has its own link, all open at
+ * once: a command goes to the profile holding its tab, and one with no tab
+ * yet to the profile whose Roostr Ext the person used last.
  *
  * Over it the harness sends commands ({type:"command", id, op, args,
  * agent}) and the extension answers each ({type:"result", id, ok, value |
@@ -46,10 +48,10 @@ import { machineId } from "./roster";
 /** One open WebSocket to Roostr Ext. */
 export interface BrowserLink {
 	send(text: string): void;
-	close(): void;
 }
 
 interface Waiting {
+	link: BrowserLink;
 	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
 	timer: ReturnType<typeof setTimeout>;
@@ -70,11 +72,18 @@ export class NoChrome extends Error {}
 
 const COMMAND_TIMEOUT_MS = 45_000;
 
-let link: BrowserLink | null = null;
-let linkInfo: { since: number; version: string } | null = null;
+/** The open links, one per Chrome profile: since when, which version, when the person last used its side panel or a chat its tab. */
+const links = new Map<BrowserLink, { since: number; version: string; used: number }>();
+/** The profile each known tab is in (Chrome never gives two profiles' tabs the same id). */
+const tabLinks = new Map<number, BrowserLink>();
 const waiting = new Map<string, Waiting>();
 
-/** Whether a Chrome with Roostr Ext is connected to this computer, since when, which version. */
+/** The open links, the one last used first (the longest open, while none was). */
+function openLinks(): BrowserLink[] {
+	return [...links].sort(([, a], [, b]) => b.used - a.used).map(([link]) => link);
+}
+
+/** Whether a Chrome with Roostr Ext is connected to this computer, since when, which version (the profile last used). */
 export interface BrowserStatus {
 	connected: boolean;
 	since?: number;
@@ -82,24 +91,21 @@ export interface BrowserStatus {
 }
 
 export function browserStatus(): BrowserStatus {
-	return link && linkInfo ? { connected: true, ...linkInfo } : { connected: false };
+	const [first] = openLinks();
+	if (!first) return { connected: false };
+	const { since, version } = links.get(first)!;
+	return { connected: true, since, version };
 }
 
 export function linkOpened(next: BrowserLink, now = Date.now()): void {
-	if (link && link !== next) {
-		const old = link;
-		linkClosed(old);
-		old.close();
-	}
-	link = next;
-	linkInfo = { since: now, version: "" };
+	links.set(next, { since: now, version: "", used: 0 });
 }
 
 export function linkClosed(gone: BrowserLink): void {
-	if (link !== gone) return;
-	link = null;
-	linkInfo = null;
+	if (!links.delete(gone)) return;
+	for (const [tab, link] of tabLinks) if (link === gone) tabLinks.delete(tab);
 	for (const [id, w] of waiting) {
+		if (w.link !== gone) continue;
 		clearTimeout(w.timer);
 		w.reject(new NoChrome());
 		waiting.delete(id);
@@ -131,7 +137,8 @@ async function answerRequest(from: BrowserLink, id: string, method: string, para
 
 /** One message from the extension. */
 export function linkMessage(from: BrowserLink, raw: string): void {
-	if (from !== link) return;
+	const info = links.get(from);
+	if (!info) return;
 	let msg: Record<string, unknown>;
 	try {
 		msg = JSON.parse(raw) as Record<string, unknown>;
@@ -140,34 +147,92 @@ export function linkMessage(from: BrowserLink, raw: string): void {
 	}
 	if (msg.type === "ping") return from.send(JSON.stringify({ type: "pong" }));
 	if (msg.type === "hello") {
-		if (linkInfo) linkInfo.version = typeof msg.version === "string" ? msg.version : "";
+		info.version = typeof msg.version === "string" ? msg.version : "";
 		return;
 	}
 	if (msg.type === "request" && typeof msg.id === "string" && typeof msg.method === "string") {
+		info.used = Date.now();
 		const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
 		return void answerRequest(from, msg.id, msg.method, params);
 	}
 	if (msg.type !== "result" || typeof msg.id !== "string") return;
 	const w = waiting.get(msg.id);
-	if (!w) return;
+	if (w?.link !== from) return;
 	waiting.delete(msg.id);
 	clearTimeout(w.timer);
 	if (msg.ok === true) w.resolve(msg.value);
 	else w.reject(new BrowserError(typeof msg.error === "string" ? msg.error : "Chrome could not do that.", typeof msg.code === "string" ? msg.code : ""));
 }
 
-async function command(op: string, args: Record<string, unknown>, agent: { id: string; name: string }): Promise<unknown> {
-	const to = link;
-	if (!to) throw new NoChrome();
+type Agent = { id: string; name: string };
+
+async function commandTo(to: BrowserLink, op: string, args: Record<string, unknown>, agent: Agent): Promise<unknown> {
+	if (!links.has(to)) throw new NoChrome();
 	const id = crypto.randomUUID();
 	const { promise, resolve, reject } = Promise.withResolvers<unknown>();
 	const timer = setTimeout(() => {
 		waiting.delete(id);
 		reject(new BrowserError(`Chrome did not answer within ${COMMAND_TIMEOUT_MS / 1000}s.`));
 	}, COMMAND_TIMEOUT_MS);
-	waiting.set(id, { resolve, reject, timer });
+	waiting.set(id, { link: to, resolve, reject, timer });
 	to.send(JSON.stringify({ type: "command", id, op, args, agent }));
 	return promise;
+}
+
+interface RoostrTab {
+	tab: number;
+	title: string;
+	url: string;
+	active: boolean;
+}
+
+/** What to say when every profile failed: a Stop the person pressed first, else the first failure. */
+function failureOf(errors: unknown[]): unknown {
+	return errors.find((e) => e instanceof BrowserError && e.code === "stopped") ?? errors[0] ?? new NoChrome();
+}
+
+/** Every profile's Roostr tabs; throws only when no profile answered. */
+async function roostrTabs(agent: Agent): Promise<RoostrTab[]> {
+	const open = openLinks();
+	const answers = await Promise.allSettled(open.map((to) => commandTo(to, "tabs", {}, agent) as Promise<RoostrTab[]>));
+	const tabs: RoostrTab[] = [];
+	const errors: unknown[] = [];
+	answers.forEach((answer, i) => {
+		if (answer.status === "rejected") return void errors.push(answer.reason);
+		for (const t of answer.value) tabLinks.set(t.tab, open[i]);
+		tabs.push(...answer.value);
+	});
+	if (errors.length === open.length) throw failureOf(errors);
+	return tabs;
+}
+
+/** The person's own tab `tab`, taken over in whichever profile has it: the others answer that they don't. */
+async function adopt(tab: number, agent: Agent): Promise<PageSnapshot> {
+	const errors: unknown[] = [];
+	for (const to of openLinks()) {
+		try {
+			const snap = (await commandTo(to, "adopt", { tab }, agent)) as PageSnapshot;
+			tabLinks.set(snap.tab, to);
+			const info = links.get(to);
+			if (info) info.used = Date.now();
+			return snap;
+		} catch (err) {
+			errors.push(err);
+		}
+	}
+	throw failureOf(errors);
+}
+
+/** One command, to the profile holding `args.tab`, else the one last used. */
+async function command(op: string, args: Record<string, unknown>, agent: Agent): Promise<unknown> {
+	const tab = args.tab as number | undefined;
+	if (tab !== undefined && !tabLinks.has(tab) && links.size > 1) await roostrTabs(agent);
+	const to = (tab === undefined ? undefined : tabLinks.get(tab)) ?? openLinks()[0];
+	if (!to) throw new NoChrome();
+	const value = await commandTo(to, op, args, agent);
+	const at = (value as { tab?: unknown } | null)?.tab;
+	if (typeof at === "number") tabLinks.set(at, to);
+	return value;
 }
 
 // ── Tickets ─────────────────────────────────────────────────────
@@ -343,12 +408,12 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 	const action = String(input.action ?? "") as BrowserAction;
 	if (!BROWSER_ACTIONS.includes(action)) throw new Error(`action must be one of ${BROWSER_ACTIONS.join(", ")}`);
 	const notConnected = async (): Promise<Error> => new Error(`Chrome isn't open on ${await env.computer()} (or Roostr Ext there isn't connected), so nothing was done. Tell the person plainly: Chrome with Roostr Ext must be running on ${await env.computer()}.`);
-	if (!link) throw await notConnected();
+	if (links.size === 0) throw await notConnected();
 	const agent = { id: turn.agentId, name: await env.agentName(turn.agentId) };
 	const computer = await env.computer();
 	let adopted: PageSnapshot | undefined;
 	if (turn.tab !== undefined && chatTab.get(turn.surface) !== turn.tab) {
-		adopted = (await command("adopt", { tab: turn.tab }, agent)) as PageSnapshot;
+		adopted = await adopt(turn.tab, agent);
 		chatTab.set(turn.surface, adopted.tab);
 	}
 	const page = async (op: string, args: Record<string, unknown>, textLimit = ACTION_TEXT): Promise<string> => {
@@ -366,7 +431,7 @@ export async function browserAct(turn: BrowserTurn, input: Record<string, unknow
 	try {
 		switch (action) {
 			case "tabs": {
-				const tabs = (await command("tabs", {}, agent)) as Array<{ tab: number; title: string; url: string; active: boolean }>;
+				const tabs = await roostrTabs(agent);
 				if (tabs.length === 0) return `Chrome on ${computer}\nNo Roostr tabs are open. Use action open with a url.`;
 				const shared = chatTab.get(turn.surface);
 				return `Chrome on ${computer}\n${tabs.map((t) => `Tab ${t.tab}${t.tab === shared ? " (this chat's tab)" : ""}${t.active ? " (showing)" : ""} · ${quoted(t.title || "(untitled)")} · ${t.url}`).join("\n")}`;

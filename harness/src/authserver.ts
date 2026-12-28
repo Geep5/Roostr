@@ -86,7 +86,7 @@ export function startAuthServer(served: Set<string>): void {
 		// ticket from /pass/browser/ticket, which only its native host (the service token) gets.
 		websocket: {
 			open(ws) {
-				const link: BrowserLink = { send: (text) => void ws.send(text), close: () => ws.close() };
+				const link: BrowserLink = { send: (text) => void ws.send(text) };
 				ws.data.link = link;
 				linkOpened(link);
 			},

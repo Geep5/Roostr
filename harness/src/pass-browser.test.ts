@@ -59,7 +59,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	setBrowserEnv(null);
-	if (current) linkClosed(current);
+	for (const link of opened.splice(0)) linkClosed(link);
 	current = null;
 	if (previousRoot === undefined) delete process.env.GLON_DATA;
 	else process.env.GLON_DATA = previousRoot;
@@ -67,9 +67,10 @@ afterEach(async () => {
 });
 
 let current: BrowserLink | null = null;
+const opened: BrowserLink[] = [];
 
 /** A Roostr Ext that answers each command with `answer(op, args)` (a thrown value: its refusal). */
-function fakeChrome(answer: (op: string, args: Record<string, unknown>, agent: { id: string; name: string }) => unknown): { sent: Array<Record<string, unknown>> } {
+function fakeChrome(answer: (op: string, args: Record<string, unknown>, agent: { id: string; name: string }) => unknown): { sent: Array<Record<string, unknown>>; link: BrowserLink } {
 	const sent: Array<Record<string, unknown>> = [];
 	const link: BrowserLink = {
 		send: (text) => {
@@ -85,11 +86,11 @@ function fakeChrome(answer: (op: string, args: Record<string, unknown>, agent: {
 				}
 			});
 		},
-		close: () => {},
 	};
 	linkOpened(link);
 	current = link;
-	return { sent };
+	opened.push(link);
+	return { sent, link };
 }
 
 const page = (over: Partial<PageSnapshot> = {}): PageSnapshot => ({
@@ -218,7 +219,7 @@ test("Stop in Roostr Ext: the agent is told to stop and tell the person", async 
 });
 
 test("Chrome going away mid-command is the same plain error", async () => {
-	const link: BrowserLink = { send: () => queueMicrotask(() => linkClosed(link)), close: () => {} };
+	const link: BrowserLink = { send: () => queueMicrotask(() => linkClosed(link)) };
 	linkOpened(link);
 	await expect(browserAct(turn, { action: "tabs" })).rejects.toThrow("Chrome isn't open on Studio Mac");
 });
@@ -264,18 +265,20 @@ async function request(link: BrowserLink, sent: string[], method: string, params
 
 test("the side panel opens this computer's web app with a session minted for its origin", async () => {
 	const sent: string[] = [];
-	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	const link: BrowserLink = { send: (t) => void sent.push(t) };
 	linkOpened(link);
 	current = link;
+	opened.push(link);
 	expect(await request(link, sent, "app")).toEqual({ type: "reply", id: "r1", ok: true, value: { url: "http://127.0.0.1:5190/app", session: { token: "a".repeat(64), expiresAt: 2_000_000_000_000, role: "ui" } } });
 	expect(minted).toEqual(["http://127.0.0.1:5190"]);
 });
 
 test("the side panel asks which spaces the page's site can be chatted about in, then opens its Website object in the one picked", async () => {
 	const sent: string[] = [];
-	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	const link: BrowserLink = { send: (t) => void sent.push(t) };
 	linkOpened(link);
 	current = link;
+	opened.push(link);
 	expect(await request(link, sent, "website", { url: "https://www.matcherino.com/t/1" })).toMatchObject({ ok: true, value: { site: "matcherino.com", spaces: [{ id: "s1", website: "web-1" }], suggested: "s1" } });
 	sent.length = 0;
 	expect(await request(link, sent, "website_open", { url: "https://www.matcherino.com/t/1", space: "s2" })).toMatchObject({ ok: true, value: { id: "web-2", space: "s2" } });
@@ -288,9 +291,10 @@ test("the side panel asks which spaces the page's site can be chatted about in, 
 test("with the web app off, the panel is told how to turn it on - and no session is minted", async () => {
 	served = false;
 	const sent: string[] = [];
-	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	const link: BrowserLink = { send: (t) => void sent.push(t) };
 	linkOpened(link);
 	current = link;
+	opened.push(link);
 	const reply = await request(link, sent, "app");
 	expect(reply).toMatchObject({ ok: false });
 	expect(String(reply.error)).toContain("bun run service install --web");
@@ -299,15 +303,16 @@ test("with the web app off, the panel is told how to turn it on - and no session
 
 test("the side panel's old chat requests are gone, and a link that isn't the open one gets nothing", async () => {
 	const sent: string[] = [];
-	const link: BrowserLink = { send: (t) => void sent.push(t), close: () => {} };
+	const link: BrowserLink = { send: (t) => void sent.push(t) };
 	linkOpened(link);
 	current = link;
+	opened.push(link);
 	for (const old of ["spaces", "agents", "open", "post", "me", "file", "website_create"]) {
 		sent.length = 0;
 		expect(await request(link, sent, old)).toMatchObject({ ok: false, error: `unknown request "${old}"` });
 	}
 	const stray: string[] = [];
-	const other: BrowserLink = { send: (t) => void stray.push(t), close: () => {} };
+	const other: BrowserLink = { send: (t) => void stray.push(t) };
 	linkMessage(other, JSON.stringify({ type: "request", id: "r1", method: "app" }));
 	await new Promise((r) => setImmediate(r));
 	expect(stray).toEqual([]);
@@ -325,4 +330,49 @@ test("the person's current tab is adopted once, named with its computer, and not
 	await browserAct(origin, { action: "snapshot" });
 	expect(chrome.sent.map((m) => m.op)).toEqual(["adopt", "snapshot"]);
 	expect(chrome.sent[1].args).toEqual({ tab: 42 });
+});
+
+/** A profile whose person has tab `own` open; agents' tabs there are `own` once adopted. */
+function profile(own: number, url: string) {
+	const roostr: number[] = [];
+	return fakeChrome((op, args) => {
+		if (op === "tabs") return roostr.map((tab) => ({ tab, title: "t", url, active: true }));
+		if (op === "adopt" && args.tab !== own) throw Object.assign(new Error(`Tab ${args.tab} isn't open any more.`), { code: "gone" });
+		if (op === "adopt" || op === "open") roostr.push(own);
+		return page({ tab: own, url });
+	});
+}
+
+test("two Chrome profiles stay connected, and a chat works in the profile that has its tab", async () => {
+	const work = profile(101, "https://qbo.intuit.com/app/homepage");
+	const home = profile(202, "https://mail.google.com/");
+	for (const [surface, tab, has, hasNot] of [["two-a", 101, work, home], ["two-b", 202, home, work]] as const) {
+		const chat = { ...turn, surface, tab };
+		expect(await browserAct(chat, { action: "open", url: "https://qbo.intuit.com/app/banking" })).toContain(`Tab ${tab}`);
+		await browserAct(chat, { action: "snapshot" });
+		expect(has.sent.slice(-2).map((m) => m.op)).toEqual(["open", "snapshot"]);
+		expect(hasNot.sent.some((m) => m.op !== "adopt" && (m.args as { tab?: number }).tab === tab)).toBe(false);
+	}
+	// Every profile's Roostr tabs are listed.
+	const tabs = await browserAct({ ...turn, surface: "two-c" }, { action: "tabs" });
+	expect(tabs).toContain("Tab 101");
+	expect(tabs).toContain("Tab 202");
+});
+
+test("with two profiles, a chat with no tab opens in the one whose Roostr Ext the person used last", async () => {
+	const work = profile(301, "https://a.example/");
+	const home = profile(302, "https://b.example/");
+	linkMessage(work.link, JSON.stringify({ type: "request", id: "r1", method: "computer" }));
+	await browserAct({ ...turn, surface: "last-used" }, { action: "open", url: "https://a.example/" });
+	expect(work.sent.some((m) => m.op === "open")).toBe(true);
+	expect(home.sent).toEqual([]);
+});
+
+test("one profile closing fails only its own command", async () => {
+	const staying = profile(401, "https://a.example/");
+	const leaving: BrowserLink = { send: () => queueMicrotask(() => linkClosed(leaving)) };
+	linkOpened(leaving);
+	expect(await browserAct({ ...turn, surface: "closing" }, { action: "tabs" })).toContain("No Roostr tabs are open");
+	expect(staying.sent.map((m) => m.op)).toEqual(["tabs"]);
+	expect(browserStatus().connected).toBe(true);
 });
