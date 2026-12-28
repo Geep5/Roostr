@@ -328,4 +328,38 @@ describe.skipIf(!fixtureRunnable)("record sync against a local relay", () => {
 			throw new Error(`${err}${logs()}`);
 		}
 	}, 180_000);
+
+	// A made the key; B has it from the keyring backup, and so writes the space under it.
+	test("a space A made and nobody joined: what B writes under its key reaches A, and A's edits reach B", async () => {
+		const ringOn = (device: Device) => (JSON.parse(readFileSync(join(device.data, "channel-keys.json"), "utf8")) as { channels: Record<string, { key: string; owner?: string }> }).channels;
+		try {
+			const alone = String((await a.mutate({ action: "channel_create", name: "Alone" })).id);
+			const key = ringOn(a)[alone].key;
+			expect(ringOn(a)[alone].owner).toBeUndefined();
+			// As the keyring backup leaves it on another device: owned by this account.
+			const ring = JSON.parse(readFileSync(join(b.data, "channel-keys.json"), "utf8"));
+			ring.channels[alone] = { ...ringOn(a)[alone], owner: pk };
+			writeFileSync(join(b.data, "channel-keys.json"), JSON.stringify(ring), { mode: 0o600 });
+			await waitFor("B follows the space", async () => alone in (await b.json<Record<string, unknown>>("/api/records/cursors")), 60_000);
+			const task = await note(b, "made on B", alone);
+			const tag = blindShared(key, `space:${alone}`);
+			const h = blindShared(key, task);
+			const reader = new CursorRelay(relayUrl);
+			const written = async () => (await reader.query([{ "#s": [tag], kinds: [PATCH_KIND] }])).events.filter(({ event }) => event.tags.some(([name, value]) => name === "h" && value === h)).length;
+			const sent = await waitFor("B's note under the space key", written);
+			await waitFor("A has B's note", async () => (await a.field(task, "name")) === "made on B", 60_000);
+
+			await a.mutate({ action: "set_field", object_id: task, key: "name", value: { stringValue: "renamed on A" } });
+			await waitFor("B has A's edit", async () => (await b.field(task, "name")) === "renamed on A");
+			// It went out in the personal stream.
+			expect(await written()).toBe(sent);
+			await b.mutate({ action: "vanish", object_id: task });
+			await waitFor("A drops what B vanished", async () => (await a.fetch(`/api/objects/${task}`)).status === 404);
+			// A only reads that stream: it builds no pack of it.
+			reader.shutdown();
+			expect(await newestAnnouncement(relayUrl, tag, Uint8Array.from(Buffer.from(key, "hex")))).toBeNull();
+		} catch (err) {
+			throw new Error(`${err}${logs()}`);
+		}
+	}, 240_000);
 });

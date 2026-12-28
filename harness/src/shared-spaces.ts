@@ -58,14 +58,26 @@ export function blindShared(keyHex: string, id: string): string {
 	return h.digest("hex").slice(0, 16);
 }
 
+/** The spaces whose key this identity holds, by id. */
+export interface KeyedSpaces {
+	/** Synced under their space key. */
+	shared: Map<string, SharedSpace>;
+	/**
+	 * Keyed here but joined by nobody: they sync in the personal stream. This account's other
+	 * devices, which got the key from the keyring backup, write them under the space key, so
+	 * that stream is read too.
+	 */
+	unshared: Map<string, SharedSpace>;
+}
+
 /**
- * Spaces syncing under their space key. `gone` (the vanish ledger) drops
+ * The keyed spaces. `gone` (the vanish ledger) drops
  * vanished and left spaces - no subscription, publishing, allowlist or
  * invites - while their keyring entries stay.
  */
-export async function loadSharedSpaces(identity: Identity, gone: ReadonlyMap<string, VanishedEntry>): Promise<Map<string, SharedSpace>> {
+export async function loadSharedSpaces(identity: Identity, gone: ReadonlyMap<string, VanishedEntry>): Promise<KeyedSpaces> {
 	const myPk = identity.pk;
-	const out = new Map<string, SharedSpace>();
+	const out: KeyedSpaces = { shared: new Map(), unshared: new Map() };
 	const keyring = await readKeyring();
 	if (!keyring) return out;
 	if (keyring.localPubkey !== myPk || keyring.localIdentityHash !== identity.identityHash) {
@@ -103,8 +115,8 @@ export async function loadSharedSpaces(identity: Identity, gone: ReadonlyMap<str
 		} catch {
 			/* store unreachable: treated as not local */
 		}
-		if (local && memberCount === 0 && !entry.owner) continue; // personal space - self path
-		out.set(spaceId, {
+		const joined = !local || memberCount > 0 || entry.owner !== undefined;
+		(joined ? out.shared : out.unshared).set(spaceId, {
 			spaceId,
 			keyHex: entry.key,
 			keyId: entry.keyId ?? 1,

@@ -3,7 +3,8 @@
  * flows"): what `bun run sync` runs beside the store.
  *
  * Streams: the personal stream (this identity's events without an `s` tag)
- * and one per shared space (`s` = the blinded space tag). Keys and blinding:
+ * and one per shared space (`s` = the blinded space tag); that of a space
+ * keyed here but joined by nobody is only read. Keys and blinding:
  * identity.ts, shared-spaces.ts. Per stream:
  *
  *   - Journal -> relay, once the stream was read to its head: every unsent
@@ -186,6 +187,8 @@ interface Stream {
 	/** Daemon stream selection (records_sync.odin): `space=<id>` or `exclude=<shared ids>`. */
 	select: string;
 	writers: Set<string>;
+	/** Only read: what this computer writes there goes out in the personal stream, and it builds no packs of it. */
+	readOnly: boolean;
 }
 
 interface ChunkGroup {
@@ -280,9 +283,9 @@ export class RecordSync {
 		log(`record sync on ${this.relay.url}: ${this.runs.size} stream(s)`);
 	}
 
-	/** Personal stream plus one per shared space; new ones catch up, gone ones close. */
+	/** Personal stream plus one per keyed space; new ones catch up, gone ones close. */
 	private async refreshStreams(): Promise<void> {
-		const spaces = await loadSharedSpaces(this.id, await localVanished());
+		const { shared: spaces, unshared } = await loadSharedSpaces(this.id, await localVanished());
 		this.spaces = spaces;
 		await this.refreshSpaceMap();
 		await this.subscribeEphemeral();
@@ -296,8 +299,9 @@ export class RecordSync {
 			d: personalD,
 			select: `exclude=${[...spaces.keys()].map(encodeURIComponent).join(",")}`,
 			writers: new Set([this.id.pk]),
+			readOnly: false,
 		});
-		for (const space of spaces.values()) {
+		for (const space of [...spaces.values(), ...unshared.values()]) {
 			desired.set(space.spaceId, {
 				label: space.spaceId,
 				space,
@@ -306,6 +310,7 @@ export class RecordSync {
 				d: space.spaceTag,
 				select: `space=${encodeURIComponent(space.spaceId)}`,
 				writers: space.writers,
+				readOnly: unshared.has(space.spaceId),
 			});
 		}
 		// Not awaited: a key arriving refreshes the streams from inside the duties' own queue.
@@ -559,7 +564,8 @@ export class RecordSync {
 	// ── Sending ────────────────────────────────────────────────────
 
 	private runFor(space: string): StreamRun | undefined {
-		return (space ? this.runs.get(space) : undefined) ?? this.runs.get(PERSONAL);
+		const run = space ? this.runs.get(space) : undefined;
+		return run && !run.stream.readOnly ? run : this.runs.get(PERSONAL);
 	}
 
 	private objectTags(run: StreamRun, objectId: string): string[][] {
@@ -651,6 +657,7 @@ export class RecordSync {
 	}
 
 	private async isBuilder(run: StreamRun): Promise<boolean> {
+		if (run.stream.readOnly) return false;
 		if (this.config.builder !== "auto") return this.config.builder === "always";
 		return run.stream.space ? servesHere(run.stream.space.spaceId) : true;
 	}

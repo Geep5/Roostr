@@ -497,6 +497,9 @@ kinds of ordinary synced objects (`core/directory.odin`, type `directory`,
 hidden from untyped queries, object lists and the graph like the vanish
 ledger):
 
+  A space keyed here but joined by nobody syncs in the personal stream; its own
+  stream is only read (no patches out, no packs), because the account's other
+  devices, holding the key from the keyring backup, write the space there.
 - `__directory__` (no `channel`: the personal stream) - one field
   `space:<spaceId>` per live space: Map `{name, icon, created}` (`icon` =
   `iconImage` when set, else `iconEmoji`; `created` = the space's createdAt),
