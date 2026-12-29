@@ -228,7 +228,7 @@ test("a check result counts as nothing new only when it is empty", () => {
  * `code`, owned by a served agent (or, `withAgent` false, an import page
  * with no agent). Returns the daemon calls and turns.
  */
-async function checkFirstRun(code: string, withAgent = true): Promise<{ calls: Array<{ path: string; body: Record<string, unknown> }>; turns: string[] }> {
+async function checkFirstRun(code: string, withAgent = true, instructions = "Triage each new email."): Promise<{ calls: Array<{ path: string; body: Record<string, unknown> }>; turns: string[] }> {
 	const now = Date.now();
 	const objectId = "0b6c86a7-7063-4dcd-81d8-3c5707bbeb83";
 	const toolId = "7a1d0c3e-0000-4000-8000-000000000003";
@@ -253,7 +253,7 @@ async function checkFirstRun(code: string, withAgent = true): Promise<{ calls: A
 			return respond({
 				id: objectId,
 				typeKey: "task",
-				fields: { channel: { stringValue: "34e8f017-dfd1-4062-abaf-f7574f2b5176" }, name: { stringValue: "Check support inbox" }, ...(withAgent ? { agent: { valuesValue: { items: [{ stringValue: agentId }] } } } : {}), check_first: { valuesValue: { items: [{ linkValue: { targetId: toolId } }] } }, repeat, repeat_instructions: { stringValue: "Triage each new email." } },
+				fields: { channel: { stringValue: "34e8f017-dfd1-4062-abaf-f7574f2b5176" }, name: { stringValue: "Check support inbox" }, ...(withAgent ? { agent: { valuesValue: { items: [{ stringValue: agentId }] } } } : {}), check_first: { valuesValue: { items: [{ linkValue: { targetId: toolId } }] } }, repeat, repeat_instructions: { stringValue: instructions } },
 				blocks: [{ id: "b", childrenIds: [], content: { text: { text: "Notes: the support inbox moved in May.", style: 0 } } }],
 				deleted: false,
 				createdAt: now,
@@ -339,6 +339,16 @@ test("a Check first that fails makes a Failed Run saying why, and wakes no agent
 	expect(receipt.error).toEqual({ stringValue: expect.stringContaining("inbox unreachable") });
 	// The object's own Error says so too, as before.
 	expect(mutations.some((m) => m.action === "set_field" && m.object_id !== runId && m.key === "error")).toBe(true);
+});
+
+test("a Check first with an agent but no Repeat instructions just imports: no turn, no Run, no message, no Error", async () => {
+	const { calls, turns } = await checkFirstRun('return [{ id: "gmail-1", subject: "Refund please" }];', true, "");
+	expect(turns).toEqual([]);
+	const mutations = calls.filter((c) => c.path === "/api/mutate").map((c) => c.body);
+	expect(mutations.find((m) => m.action === "run_record")?.run).toMatchObject({ result: "imported" });
+	expect(mutations.some((m) => m.action === "occurrence_complete")).toBe(true);
+	expect(mutations.some((m) => m.action === "create" || m.action === "block_add" || m.action === "chat_post")).toBe(false);
+	expect(mutations.some((m) => m.action === "set_field" && m.key === "error")).toBe(false);
 });
 
 test("an import page (a Check first, no agent) just imports: no 'no agent' error, no reminder, the run recorded", async () => {

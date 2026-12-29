@@ -891,6 +891,13 @@ async function dispatch(d: Due, me: string, kind: RunKind = "scheduled", why = "
 			return;
 		}
 		const instructions = str(obj.fields, INSTRUCTIONS_KEY).trim();
+		if (!instructions && checkId) {
+			// An import page whose agent only pays for its scores (Score with): the check was the run.
+			await clearRunBadge(obj, true);
+			if (obj.fields.repeat) await mutate("run_record", { object_id: obj.id, run: { at: Date.now(), machine: me, result: "imported" } });
+			await completeOccurrence(d);
+			return;
+		}
 		if (!instructions) {
 			// Nothing says what the run is for: no turn (the page is not
 			// instructions). Completed, as a failed check is: the next
