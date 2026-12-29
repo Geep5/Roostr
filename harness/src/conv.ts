@@ -15,6 +15,7 @@
  */
 
 import { addBlock, chatPost, fetchObject, mutate, str, type BlockJSON, type ObjectJSON, type ReplyWork } from "./api";
+import { notePeople } from "./people";
 
 /** The human thread's root, auto-created by the first post (mutate.odin). */
 export const HUMAN_THREAD = "__discussion__";
@@ -79,9 +80,14 @@ export function convBlocks(object: ObjectJSON, threadId: string): Array<{ id: st
 	return out;
 }
 
-/** Post a message into a conversation. */
-export const postTo = (ref: ConvRef, text: string, asAuthor = "", replyTo = "", work: ReplyWork = {}): Promise<{ id: string }> =>
-	chatPost(ref.objectId, text, asAuthor, replyTo, isHuman(ref) ? "" : ref.threadId, work);
+/** Post a message into a conversation; an agent's in the human chat also marks the people it tags. */
+export const postTo = async (ref: ConvRef, text: string, asAuthor = "", replyTo = "", work: ReplyWork = {}): Promise<{ id: string }> => {
+	const posted = await chatPost(ref.objectId, text, asAuthor, replyTo, isHuman(ref) ? "" : ref.threadId, work);
+	if (asAuthor && isHuman(ref)) {
+		await notePeople(ref.objectId, text).catch((err) => console.error(`[people] tagging on ${ref.objectId.slice(0, 8)}:`, err instanceof Error ? err.message : err));
+	}
+	return posted;
+};
 
 /** Append a non-message block (tool_use, tool_result, compaction) to a conversation. */
 export const addConvBlock = (ref: ConvRef, block: Partial<BlockJSON>): Promise<unknown> =>

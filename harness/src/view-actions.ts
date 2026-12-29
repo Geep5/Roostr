@@ -11,6 +11,10 @@
  * - Set property + Set value (`view_set_property` = a property's name,
  *   `view_set_value` = the value as text)
  *
+ * Wait minutes (`view_wait_minutes`, number) holds them back until an object
+ * has a name and nothing on it changed for that long, so a query never acts
+ * on something still being written.
+ *
  * The query's filters are the condition, so whatever the query shows is
  * exactly what it acts on - including what already matched when the action
  * was switched on. Each object is acted on once per query: the object keeps
@@ -42,6 +46,7 @@ export const DONE_KEY = "view_mark_done";
 export const TAG_KEY = "view_tag_agents";
 export const SET_PROPERTY_KEY = "view_set_property";
 export const SET_VALUE_KEY = "view_set_value";
+export const WAIT_KEY = "view_wait_minutes";
 /** On any object: binning queries leave it alone. */
 export const KEEP_KEY = "dont_delete";
 /** On an acted-on object: query id -> {at, did}. */
@@ -65,6 +70,7 @@ export async function seedViewActions(): Promise<number> {
 			[TAG_KEY, "Tag agents", "object", "🏷️"],
 			[SET_PROPERTY_KEY, "Set property", "shorttext", "✏️"],
 			[SET_VALUE_KEY, "Set value", "shorttext", "✏️"],
+			[WAIT_KEY, "Wait minutes", "number", "⏳"],
 			[KEEP_KEY, "Don't delete", "checkbox", "🛡️"],
 		];
 		for (const r of own) if (wanted.some(([key]) => key === str(r.fields, "key"))) await markSystem(r);
@@ -81,6 +87,8 @@ export async function seedViewActions(): Promise<number> {
 						? "On a query: the name of a property to set on everything it matches (with Set value)"
 						: key === SET_VALUE_KEY
 							? "On a query: the value Set property gets on everything it matches"
+							: key === WAIT_KEY
+							? "On a query: act on something only once it has a name and nobody changed it for this many minutes"
 							: `On a query: ${name.toLowerCase()} everything it matches`,
 			);
 			await mutate("create", { name, type_key: "relation", fields });
@@ -130,6 +138,23 @@ export function valueFor(format: string, text: string): ValueJSON {
 export function leavesAlone(q: { id: string }, a: Actions, obj: { id: string; fields: Record<string, ValueJSON> }): boolean {
 	if (obj.id === q.id || obj.fields[ACTED_FIELD]?.mapValue?.entries?.[q.id]) return true;
 	return a.bin && obj.fields[KEEP_KEY]?.boolValue === true;
+}
+
+/** Query `q`'s Wait minutes, in ms; 0 when it acts at once. */
+export function waitOf(q: Pick<QueryRow, "fields">): number {
+	const v = q.fields[WAIT_KEY];
+	const minutes = Number(v?.floatValue ?? v?.intValue ?? 0);
+	return minutes > 0 ? minutes * 60_000 : 0;
+}
+
+/**
+ * How long until a query waiting `wait` ms may act on `obj`: 0 = now.
+ * Infinity while it has no name: naming it is a change, which runs the queries again.
+ */
+export function waitLeft(wait: number, obj: Pick<QueryRow, "fields" | "updatedAt">, now: number): number {
+	if (wait <= 0) return 0;
+	if (!str(obj.fields, "name").trim()) return Infinity;
+	return Math.max(0, obj.updatedAt + wait - now);
 }
 
 /** Do one query's actions to one object; bin last, after the note. */
@@ -216,8 +241,14 @@ async function pass(): Promise<string[]> {
 			if (!body) continue;
 			const matches = await queryAll(body);
 			const failures: string[] = [];
+			const wait = waitOf(q);
 			for (const obj of matches) {
 				if (leavesAlone(q, a, obj)) continue;
+				const left = waitLeft(wait, obj, Date.now());
+				if (left > 0) {
+					if (left < Infinity) runAgainIn(left);
+					continue;
+				}
 				try {
 					await act(q, a, obj);
 					if (a.bin) binned.push(obj.id);
@@ -235,6 +266,22 @@ async function pass(): Promise<string[]> {
 	}
 	if (binned.length > 0) console.log(`[view-actions] binned ${binned.length}`);
 	return binned;
+}
+
+let waiting: { timer: Timer; at: number } | undefined;
+
+/** Run the acting queries again once the first waiting object is due. */
+function runAgainIn(ms: number): void {
+	const at = Date.now() + ms;
+	if (waiting && waiting.at <= at) return;
+	clearTimeout(waiting?.timer);
+	waiting = {
+		at,
+		timer: setTimeout(() => {
+			waiting = undefined;
+			nudgeViewActions();
+		}, ms),
+	};
 }
 
 let settle: Timer | undefined;

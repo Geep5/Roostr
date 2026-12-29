@@ -14,6 +14,7 @@
 import { choice, fetchObject, flag, iv, num, queryAll, setField, str, sv, type ObjectJSON } from "./api";
 import { addConvBlock, agentThreadOn, convKey, humanRef, postTo, type ConvRef } from "./conv";
 import { chatBlocks, ingestedOriginBlocks, ingestIntoChat } from "./surfaces";
+import { accountPerson, firstName } from "./people";
 import { objectContext } from "./spacemap";
 import { compactionConfig, doCompact, shouldAutoCompact } from "./compaction";
 import { browserOrigin, buildConversationView, estimateAskTokens, estimateTokens, type ConversationView } from "./conversation";
@@ -165,6 +166,13 @@ async function buildSystemParts(agent: ObjectJSON, host: ObjectJSON, view: Conve
 		label: "Links",
 		text: "When you mention a Roostr object in chat, write it as a markdown link to its id: [Name](/app/object/<id>). It shows as a clickable chip. Use the ids (or the `link`) your tools return; never make one up.",
 	});
+	const person = await accountPerson().catch(() => null);
+	if (person) {
+		parts.push({
+			label: "People",
+			text: `This account belongs to ${person.name}. Writing "@${firstName(person)}" in your chat message alerts them: a red number on the space's icon until they open that chat. Do it only when something needs them - work ready to review, a question that blocks you - never for progress or thanks.`,
+		});
+	}
 	// The gated built-ins it lacks, so it can say what to add instead of guessing.
 	const missing = missingToolsNote(granted);
 	if (missing) parts.push({ label: "Missing tools", text: missing });
