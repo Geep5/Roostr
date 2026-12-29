@@ -11,6 +11,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BlockJSON, ObjectJSON } from "./api";
+import objectAddLink from "./tool-code/object_add_link";
 import objectAddText from "./tool-code/object_add_text";
 import objectCheck from "./tool-code/object_check";
 import objectDelete from "./tool-code/object_delete";
@@ -64,11 +65,12 @@ const page = (): ObjectJSON => ({
 	mailbox: [],
 });
 
-function daemon(obj: ObjectJSON) {
+function daemon(obj: ObjectJSON, others: ObjectJSON[] = []) {
 	const mutations: Array<Record<string, unknown>> = [];
 	globalThis.fetch = (async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : String(input));
-		if (url.pathname === `/api/objects/${obj.id}`) return Response.json(obj);
+		const asked = [obj, ...others].find((o) => url.pathname === `/api/objects/${o.id}`);
+		if (asked) return Response.json(asked);
 		if (url.pathname === "/api/channels") return Response.json([{ id: "space" }]);
 		// The space's properties: Last Contact is a date.
 		if (url.pathname === "/api/query") {
@@ -85,6 +87,7 @@ function daemon(obj: ObjectJSON) {
 }
 
 const SHIPPED: Record<string, (input: Record<string, unknown>, roostr: Roostr) => Promise<string>> = {
+	object_add_link: objectAddLink,
 	object_add_text: objectAddText,
 	object_check: objectCheck,
 	object_delete: objectDelete,
@@ -114,6 +117,23 @@ test("object_get (its shipped code) lists body lines with their ids and never th
 		{ block: "note", depth: 0, line: "Notes" },
 	]);
 	expect(got.fields.last_contact).toBe("2026-10-02T19:00:00.000Z");
+});
+
+test("a File that is an image is placed as the picture, any other object as a link; object_get reads both", async () => {
+	const file = (id: string, name: string, mime: string): ObjectJSON => ({ ...page(), id, typeKey: "file", blocks: [], fields: { channel: { stringValue: "space" }, name: { stringValue: name }, file_mime: { stringValue: mime } } });
+	const files = [file("shot", "phone.png", "image/png"), file("pdf", "report.pdf", "application/pdf")];
+	const mutations = daemon(page(), files);
+	expect(await call("object_add_link", { target: "shot", under: "note" })).toContain("shows the picture");
+	expect(await call("object_add_link", { target: "pdf" })).toStartWith('Linked to "report.pdf"');
+	const added = mutations.filter((m) => m.action === "block_add") as Array<{ target_id?: string; position?: number; block: BlockJSON }>;
+	expect(added.map((m) => m.block.content.custom)).toEqual([
+		{ contentType: "file", meta: { fileId: "shot", name: "phone.png", mime: "image/png" } },
+		{ contentType: "link", meta: { target: "pdf", style: "text" } },
+	]);
+	expect(added[0]).toMatchObject({ target_id: "note", position: 5 });
+	daemon({ ...page(), blocks: added.map((m) => m.block) }, files);
+	const got = JSON.parse(await objectGet({ id: "page" }, createRoostr({ agentId: "agent", objectId: "page", channelId: "space", machineId: "m" }, new Set(), noHarness)));
+	expect(got.body.map((b: { line: string }) => b.line)).toEqual(['[picture] "phone.png" (file, object shot)', '[link] "report.pdf" (file, object pdf)']);
 });
 
 test("a conversation message is not a body line: editing it is refused", async () => {

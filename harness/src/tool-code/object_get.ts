@@ -26,7 +26,9 @@ export default async function (input: Record<string, unknown>, roostr: Roostr) {
 	// A link card reads as the linked object's name on the page, so the agent sees that too (plus the id to open it).
 	const lines = await Promise.all(
 		shown.map(async (b) => {
-			const target = b.block.content.custom?.contentType === "link" ? (b.block.content.custom.meta?.["target"] ?? "") : "";
+			const custom = b.block.content.custom;
+			if (custom?.contentType === "file" && custom.meta?.["fileId"]) return `[${custom.meta["mime"]?.startsWith("image/") ? "picture" : "file"}] "${custom.meta["name"] || "Untitled"}" (file, object ${custom.meta["fileId"]})`;
+			const target = custom?.contentType === "link" ? (custom.meta?.["target"] ?? "") : "";
 			if (!target) return b.line;
 			const linked = await roostr.get(target).catch(() => null);
 			return linked && !linked.deleted ? `[link] "${linked.fields.name?.stringValue || "Untitled"}" (${linked.typeKey}, object ${target})` : `[link to a deleted object ${target}]`;
