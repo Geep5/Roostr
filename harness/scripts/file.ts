@@ -8,8 +8,10 @@
  *   roostr-file --space <space id> <path> [--name "File name.pdf"] [--mime type/subtype]
  *
  * Prints one JSON line {"id","name","mime","size"} - put it on an object with
- * object_add_link - or {"error": "..."} with exit 1.
+ * object_add_link - or {"error": "..."} with exit 1. An image's line also has
+ * "see", which shows the agent the picture in the command's result.
  */
+import { toolImage } from "../src/attachments";
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -71,5 +73,6 @@ if (import.meta.main) {
 	}).catch((e) => fail(`Roostr's harness is not answering on ${HARNESS}: ${e}`));
 	const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
 	if (!res.ok || !body.id) fail(`Storing ${args.name} in Roostr failed: ${body.error ?? res.status}`);
-	console.log(JSON.stringify({ id: body.id, name: args.name, mime: args.mime, size }));
+	// `see` shows the agent the image itself, in this command's result (attachments.ts).
+	console.log(JSON.stringify({ id: body.id, name: args.name, mime: args.mime, size, ...(args.mime.startsWith("image/") ? { see: toolImage(body.id) } : {}) }));
 }
