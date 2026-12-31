@@ -113,14 +113,38 @@ const specHash = (description: string, inputs: string, code: string): string => 
 async function writeSpec(obj: ObjectJSON, spec: BuiltinSpec): Promise<void> {
 	if (str(obj.fields, "description") !== spec.description) await setField(obj.id, "description", sv(spec.description));
 	if (str(obj.fields, INPUTS_KEY) !== spec.inputs) await (spec.inputs ? setField(obj.id, INPUTS_KEY, sv(spec.inputs)) : deleteField(obj.id, INPUTS_KEY));
-	for (const e of bodyBlocks(obj)) if (e.depth === 0) await mutate("block_remove", { object_id: obj.id, block_id: e.id });
-	await writeBody(obj.id, spec);
+	const own: ReadonlySet<string> = new Set([NOTE_BLOCK, CODE_BLOCK]);
+	const have = new Set<string>();
+	for (const e of bodyBlocks(obj)) {
+		if (e.depth !== 0) continue;
+		if (own.has(e.id)) have.add(e.id);
+		else await mutate("block_remove", { object_id: obj.id, block_id: e.id });
+	}
+	await writeBody(obj.id, spec, have);
 }
 
-async function writeBody(id: string, spec: BuiltinSpec): Promise<void> {
-	for (const [text, style] of [[SHIPPED_NOTE, 0], [spec.code, CODE_STYLE]] as const) {
-		await mutate("block_add", { object_id: id, block: { id: crypto.randomUUID(), childrenIds: [], content: { text: { text, style } } } });
+/** A shipped body's two blocks. Every computer writes the same ones, so two updating a tool at once leave one body, not two. */
+const NOTE_BLOCK = "tool-note";
+const CODE_BLOCK = "tool-code";
+
+/** `have`: which of the two blocks the object already holds. */
+async function writeBody(id: string, spec: BuiltinSpec, have: ReadonlySet<string> = new Set()): Promise<void> {
+	for (const [block, text, style] of [[NOTE_BLOCK, SHIPPED_NOTE, 0], [CODE_BLOCK, spec.code, CODE_STYLE]] as const) {
+		const content = { text: { text, style } };
+		if (have.has(block)) await mutate("block_update", { object_id: id, block_id: block, content });
+		else await mutate("block_add", { object_id: id, block: { id: block, childrenIds: [], content } });
 	}
+}
+
+/**
+ * Two computers' bodies in one object: harnesses that gave each block a new
+ * id left both when they updated a tool at once. The harness writes one note
+ * and never rewrites an edited tool, so two notes over code that can't
+ * compile are that, not a person's edit.
+ */
+function racedBody(obj: ObjectJSON): boolean {
+	const notes = bodyBlocks(obj).filter((e) => e.block.content.text?.text === SHIPPED_NOTE).length;
+	return notes > 1 && compileProblem(toolCode(obj)) !== "";
 }
 
 /**
@@ -133,7 +157,7 @@ async function syncShippedCode(obj: ObjectJSON, spec: BuiltinSpec, at: number): 
 	const shipped = specHash(spec.description, spec.inputs, spec.code);
 	const current = specHash(str(obj.fields, "description"), str(obj.fields, INPUTS_KEY), toolCode(obj));
 	const seeded = str(obj.fields, SEEDED_KEY);
-	if (str(obj.fields, RUNTIME_KEY) !== "object" || current === seeded) {
+	if (str(obj.fields, RUNTIME_KEY) !== "object" || current === seeded || racedBody(obj)) {
 		if (current === shipped && seeded === shipped) return null;
 		await writeSpec(obj, spec);
 		await setField(obj.id, RUNTIME_KEY, sv("object"));

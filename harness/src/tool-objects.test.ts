@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BlockJSON, ObjectJSON, ValueJSON } from "./api";
 import { SHIPPED_NOTE, builtinSpecs, ensureBuiltinTools, objectToolFrom, syncBuiltinTools, type BuiltinSpec } from "./tool-objects";
-import { parseToolInputs, renderToolInputs } from "./tool-runtime";
+import { contentHash, parseToolInputs, renderToolInputs } from "./tool-runtime";
 
 test("inputs become a schema: types, choices, descriptions, and ? for optional", () => {
 	const parsed = parseToolInputs("mailbox: string - the inbox address\n\nmax?: number - how many threads\nlabels?: string[]\nraw: object - anything\nforce?: boolean\nunit?: day|week|skill.install - how often");
@@ -135,6 +135,44 @@ test("a newer harness turns an older one's photo of its handler into the shipped
 	expect(mutations.at(-1)).toMatchObject({ action: "set_field", key: "tool_source_at", value: { intValue: 2000 } });
 });
 
+/** The spec's object as a harness holds it once seeded, with these body blocks. */
+function seeded(shows: BuiltinSpec, blocks: Array<[id: string, text: string, style: number]>, at: number): ObjectJSON {
+	const photo = handlerPhoto(shows, at);
+	const hash = contentHash(JSON.stringify([shows.description, shows.inputs, shows.code]));
+	return {
+		...photo,
+		fields: { ...photo.fields, tool_runtime: { stringValue: "object" }, tool_seeded_hash: { stringValue: hash } },
+		blocks: blocks.map(([id, text, style]) => ({ id, childrenIds: [], content: { text: { text, style } } })),
+	};
+}
+
+test("a body two computers wrote at once, its code there twice, is put right instead of kept as an edit", async () => {
+	const code = "const limit = input.limit;\nreturn limit;";
+	const twice = seeded({ ...spec, code }, [["n1", SHIPPED_NOTE, 0], ["c1", code, 5], ["n2", SHIPPED_NOTE, 0], ["c2", code, 5]], 1000);
+	const mutations = daemon([twice]);
+	const res = await syncBuiltinTools("space", [{ ...spec, code }], 2000);
+	expect(res.rewritten).toEqual(["space_activity"]);
+	expect(mutations.filter((m) => m.action === "block_remove").map((m) => m.block_id)).toEqual(["n1", "c1", "n2", "c2"]);
+	expect(mutations.filter((m) => m.action === "block_add").map((m) => (m.block as BlockLike).content.text.text)).toEqual([SHIPPED_NOTE, code]);
+});
+
+test("an update writes the same blocks from every computer, so two at once leave one body", async () => {
+	const next = { ...spec, code: "return Number(input.limit);" };
+	const added: unknown[] = [];
+	for (let computer = 0; computer < 2; computer++) {
+		const mutations = daemon([seeded(spec, [["n1", SHIPPED_NOTE, 0], ["c1", spec.code, 5]], 1000)]);
+		await syncBuiltinTools("space", [next], 2000);
+		added.push(mutations.filter((m) => m.action === "block_add").map((m) => (m.block as BlockJSON).id));
+	}
+	expect(added[0]).toEqual(["tool-note", "tool-code"]);
+	expect(added[1]).toEqual(added[0]);
+	// The next update changes those blocks in place.
+	const mutations = daemon([seeded(spec, [["tool-note", SHIPPED_NOTE, 0], ["tool-code", spec.code, 5]], 1000)]);
+	await syncBuiltinTools("space", [next], 2000);
+	expect(mutations.filter((m) => m.action === "block_update").map((m) => m.block_id)).toEqual(["tool-note", "tool-code"]);
+	expect(mutations.filter((m) => m.action === "block_add" || m.action === "block_remove")).toEqual([]);
+});
+
 test("a missing built-in is created in the space, marked built-in, with its code", async () => {
 	const mutations = daemon([]);
 	const res = await syncBuiltinTools("space", [spec], 2000);
@@ -222,7 +260,7 @@ test("a newer harness replaces the shipped code it seeded while nobody edited it
 	const mutations = daemon([obj]);
 	const res = await syncBuiltinTools("space", [newer], 2000);
 	expect(res.rewritten).toEqual(["object_get"]);
-	expect(mutations.filter((m) => m.action === "block_add").map((m) => (m.block as BlockLike).content.text.text)).toEqual([SHIPPED_NOTE, newer.code]);
+	expect(mutations.filter((m) => m.action === "block_update").map((m) => (m.content as BlockLike["content"]).text.text)).toEqual([SHIPPED_NOTE, newer.code]);
 	expect(mutations.at(-1)).toMatchObject({ action: "set_field", key: "tool_source_at", value: { intValue: 2000 } });
 });
 
