@@ -1,6 +1,6 @@
 /**
  * Surfaces — port of GrantAgentSetup's discovery.odin + bot.odin message
- * shaping, adapted to the DAG (no probing needed; everything is queryable).
+ * shaping, adapted to the store (no probing needed; everything is queryable).
  *
  * A surface is an object's human discussion (`humanRef`): the thread a
  * person writes in. An agent's own transcript is a conversation too, but
@@ -224,7 +224,7 @@ export async function pendingMessages(obj: ObjectJSON, ref: ConvRef, agentId: st
 	const m = await loadMarks();
 	const mark = markFor(m, ref);
 
-	// Chronological, NOT block order. Block order is DAG merge order: a
+	// Chronological, NOT block order. Block order is merge order: a
 	// device that commits while its replica is behind lists stale heads as
 	// parents, so its message merges in before messages written long
 	// before it. Walking positions skipped exactly those - a phone that

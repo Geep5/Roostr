@@ -21,7 +21,7 @@ wrong grain in three ways:
 
 ## Model
 
-Responsibility is a function of DAG state that every machine evaluates
+Responsibility is a function of stored state that every machine evaluates
 identically. No heartbeats, no leases, no coordinator.
 
 ### Fields
@@ -82,7 +82,7 @@ if candidates non-empty                                 → (min(candidates by m
 else                                                    → (agent_pin ?? "", "unsatisfied")  # host files a holdup
 ```
 
-Properties: deterministic across machines (same DAG → same answer);
+Properties: deterministic across machines (same store → same answer);
 adding a capability on machine B moves only objects whose current server
 lacks it; a human pin always wins and is visibly flagged when it cannot
 be honoured. The resolver never writes: responsibility moves by editing
@@ -112,7 +112,7 @@ appends (never replaces), so "ask Sarah about this" is add-then-`agent_ask`.
 `agent_ask` refuses a recipient object whose guest list lacks another agent,
 and an agent answering another agent may ask on, bounded to `A2A_MAX_HOPS`
 (3) agent-authored messages per exchange. Co-guests on one object address
-each other directly; the object's DAG holds both copies.
+each other directly; the object holds both copies.
 
 The object resolves through its guest list: without a pin of its own, the
 first listed guest with a `served_by` lends it. That resolution places the
@@ -181,7 +181,7 @@ resolver and the prompt read those objects; nothing local overrides them.
 
 ### Humans and machines
 
-- **Every UI talks to the DAG, not to a machine.** A message typed on the
+- **Every UI talks to the store, not to a machine.** A message typed on the
   laptop about an object served by the studio syncs and is answered by
   the studio. Already true; the spec makes it the stated contract.
 - **Object header chip** (website `ObjectHeader`, iOS via the same web
@@ -209,7 +209,7 @@ commit loop, `index.ts` ~473 where `served_by` is handled today):
 - the winning machine adopts the agent into its roster, re-drives
   pending messages, re-arms;
 - no ack between them; both act on the same commit. Convergence is the
-  DAG's replay order, as for space takeover today.
+  store's order, as for space takeover today.
 
 Offline server: nothing runs for its objects (unchanged). Any device can
 re-pin or edit Skills to move the work; the previous server, on

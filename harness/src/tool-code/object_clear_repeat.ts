@@ -1,6 +1,6 @@
 import type { Roostr } from "../tool-sdk";
 
-export const description = "Stop an object repeating - the Repeat cell's \"Turn off repeating\". Its history stays in the DAG.";
+export const description = "Stop an object repeating - the Repeat cell's \"Turn off repeating\". Its past runs stay.";
 export const inputs = "id?: string - object id; omit for the object of this conversation";
 
 export default async function (input: Record<string, unknown>, roostr: Roostr) {

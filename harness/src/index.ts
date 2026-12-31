@@ -1,7 +1,7 @@
 /**
  * Roostr harness daemon. Each agent's private work stays on its owning
  * object. Human discussions feed that transcript; addressed exchanges use
- * durable inbox/outbox copies on every participant's own object DAG.
+ * durable inbox/outbox copies on every participant's own object.
  * Delivery retries independently of agent execution and machine liveness.
  *
  *   bun run src/index.ts setup --name Gracie [--kind <kind key, e.g. assistant>] [--channel id] [--<field> value…]
@@ -134,7 +134,7 @@ interface Served {
 /**
  * Live per-agent turn state, served to the discussion UI via /agent/status
  * so an open conversation can show the agent composing. In memory only: the
- * DAG is the single source of truth for everything that outlives a turn, and
+ * store is the single source of truth for everything that outlives a turn, and
  * this outlives nothing.
  */
 export interface AgentTurnStatus {
@@ -362,7 +362,7 @@ async function serve(): Promise<void> {
 	const dirty = new Map<string, Set<string>>(); // agentId → convKeys awaiting a turn
 	const idleWaiters = new Map<string, Array<() => void>>(); // agentId → scheduled turns waiting for the slot
 
-	// Only work waiting on delivery/processing is kept here; the DAG owns
+	// Only work waiting on delivery/processing is kept here; the store owns
 	// the queue. SSE and reconnect scans repopulate this disposable index.
 	const mailboxObjects = new Set<string>();
 	const mailboxInFlight = new Set<string>();
@@ -384,7 +384,7 @@ async function serve(): Promise<void> {
 	 * Does THIS machine run `agent` on `object`? Exactly one machine answers:
 	 * the agent's own `served_by` (`agentRunsOn`), on every object - except
 	 * a computer or capability object, whose work stays on that computer.
-	 * An unpinned agent runs nowhere. Every machine evaluates the same DAG
+	 * An unpinned agent runs nowhere. Every machine evaluates the same store
 	 * state, so two harnesses never both answer one message. Pin swaps take
 	 * effect on the next event: served_by commits invalidate the cache.
 	 */

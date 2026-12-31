@@ -12,7 +12,7 @@
  * thread every object has.
  *
  * Compaction stays view-only: every pre-compaction block survives in the
- * DAG; the view starts at the latest summary's first_kept_block_id.
+ * store; the view starts at the latest summary's first_kept_block_id.
  */
 
 import type { ObjectJSON } from "./api";

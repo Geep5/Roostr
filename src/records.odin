@@ -7,13 +7,12 @@ package glon
 //   <data>/journal/<stamp hex>-<objectId>.pb    one Patch per local write, until sent
 //   <data>/hlc                                  the hybrid clock's last stamp time
 //   <data>/devices.json                         author / device key -> stamp device index
-//   <data>/records/.converted                   what was here before records is converted
 //
 // Every mutation plans a core.Change; commit_change turns it into a Patch
 // of the entries it wrote (core.record_patch_for_change), merges it into the
 // record and writes journal entry, clock and record, each atomically. Reads
-// are record views. The first start converts a data folder written before
-// records (record_convert.odin). Records sync through /api/records/*
+// are record views. A data folder from before records is refused
+// (records_unconverted). Records sync through /api/records/*
 // (records_sync.odin), which the harness's recordsync.ts drives: journal
 // out, patches and packs in.
 
@@ -277,16 +276,38 @@ journal_recover :: proc() {
 
 // ── Open ────────────────────────────────────────────────────────────
 
-/** Device table, clock, first conversion, journal recovery. Caller holds the lock. */
+/**
+ * Whether this data folder is from before December 2026, when objects were
+ * chains of changes, and was never turned into records. Opening it would
+ * show an empty store and write into it.
+ */
+records_unconverted :: proc() -> bool {
+	done, _ := filepath.join({records_root(), ".converted"}, context.temp_allocator)
+	if os.exists(done) do return false
+	for kind in ([]string{"changes", "bases", "checkpoints"}) {
+		dir, _ := filepath.join({g_store.data_root, kind}, context.temp_allocator)
+		handle, err := os.open(dir)
+		if err != nil do continue
+		held, _ := os.read_dir(handle, 1, context.temp_allocator)
+		os.close(handle)
+		if len(held) > 0 do return true
+	}
+	return false
+}
+
+/** Device table, clock, journal recovery. Caller holds the lock. */
 records_open :: proc() {
 	if g_records.opened do return
 	g_records.opened = true
+	if records_unconverted() {
+		fmt.eprintfln("[records] %s holds objects in the old format, which this version no longer reads. Nothing was changed. Start it once with the version tagged before-chain-removal, which converts it, then with this one.", g_store.data_root)
+		os.exit(1)
+	}
 	os.make_directory(g_store.data_root)
 	os.make_directory(records_root())
 	os.make_directory(journal_root())
 	devices_load()
 	hlc_load()
-	if !os.exists(records_marker()) do records_convert_all()
 	before := len(g_records.devices)
 	g_records.local = device_index(device_id())
 	if len(g_records.devices) != before && !devices_save() do fmt.eprintfln("[records] cannot write devices.json")

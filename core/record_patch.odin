@@ -1,9 +1,9 @@
 package core
 
 // The patch a local change writes on a record (docs/state-objects.md
-// "Record mode"): shared by the daemon's record store (src/records.odin)
-// and hosts without a native replay (ABI "record" action "patch", the Rust
-// replica), so every writer stamps the same entries for the same change.
+// "The daemon's store"): shared by the daemon's record store (src/records.odin)
+// and hosts that reach the engine through the ABI ("record" action "patch",
+// the Rust replica), so every writer stamps the same entries for the same change.
 
 import "core:encoding/hex"
 import "core:encoding/json"
@@ -69,7 +69,7 @@ longest_increasing :: proc(keys: []string, eligible: []bool) -> []bool {
  * The patch a change writes on `r` (nil: no record yet), every entry at
  * `stamp`. The change is replayed on the record's view with core's writer
  * hook: what the change wrote is stamped even when the value did not change
- * (as a DAG change moves updated_at); what replay changed on the side
+ * (updated_at still moves); what the change moved on the side
  * (normalization: unwrapped layouts, reset widths) is found by comparing
  * with the record. Unchanged siblings keep their positions (a longest
  * increasing run); new, moved and reordered blocks get keys between their
@@ -91,11 +91,11 @@ record_patch_for_change :: proc(r: ^Record, c: ^Change, stamp: Stamp) -> (Patch,
 		max_ts = s0.updated_at
 	}
 	state := Object_State{id = c.object_id, fields = make([dynamic]Value_Entry), heads = make([dynamic]string)}
-	w := Record_Writers{slots = make(map[string]Record_Writer), fields = make(map[string]Record_Writer), blocks = make(map[string]Record_Writer)}
-	hook := Replay_Hook{data = &w, on_change = record_writers_on_change}
+	w := Record_Writes{slots = make(map[string]Record_Write), fields = make(map[string]Record_Write), blocks = make(map[string]Record_Write)}
+	hook := Replay_Hook{data = &w, on_change = record_writes_on_change}
 	if !replay_apply(&state, seed_ptr, []^Change{c}, max_ts, context.temp_allocator, &hook) do return p, false
 
-	wrote :: proc(m: map[string]Record_Writer, key: string) -> bool {
+	wrote :: proc(m: map[string]Record_Write, key: string) -> bool {
 		by, ok := m[key]
 		return ok && !by.seed
 	}
@@ -131,7 +131,7 @@ record_patch_for_change :: proc(r: ^Record, c: ^Change, stamp: Stamp) -> (Patch,
 		}
 	}
 
-	// Blocks and messages: the replayed tree, placed as conversion places it.
+	// Blocks and messages: the tree after the change, each block in one place.
 	old_blocks := make(map[string]Record_Entry)
 	for list in ([][dynamic]Record_Entry{base.blocks, base.messages}) {
 		for e in list {
@@ -269,7 +269,7 @@ record_patch_for_change :: proc(r: ^Record, c: ^Change, stamp: Stamp) -> (Patch,
 	// A block the change wrote with the shape it already had (chat_post's
 	// idempotent root add, a no-op move) is left alone, so it cannot
 	// overwrite another device's newer edit of it - unless nothing else
-	// changed: then the write is the patch, as a DAG change still moves
+	// changed: then the write is the patch: it still moves
 	// updated_at.
 	if len(p.entries) == 0 {
 		for id in order {
@@ -280,8 +280,14 @@ record_patch_for_change :: proc(r: ^Record, c: ^Change, stamp: Stamp) -> (Patch,
 	return p, true
 }
 
-/** ABI "record" action "patch" (see record_dispatch). */
+/**
+ * ABI method "record":
+ *   {action: "patch", record?: hex canonical Record, change, stamp: {time, device}}
+ *     → {patch: hex canonical Patch, record: hex merged Record}; an empty
+ *     patch (nothing written) leaves the record as given.
+ */
 record_patch_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
+	if json_str(payload, "action") != "patch" do return nil, "unknown record action"
 	change_value, has_change := json_field(payload, "change")
 	if !has_change do return nil, "record patch requires change"
 	change, change_ok := change_from_json(change_value)

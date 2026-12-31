@@ -86,7 +86,7 @@ cache_commit :: proc(h: ^Cache_Host, out: json.Value) -> string {
 	}
 	upserts := make([dynamic]json.Value, context.temp_allocator)
 	for object_id in touched {
-		state, ok := compute_state(h.changes[object_id][:], context.temp_allocator)
+		state, ok := applied(h.changes[object_id][:], context.temp_allocator)
 		if !ok do return "replay failed"
 		append(&upserts, state_value(&state))
 	}

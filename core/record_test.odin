@@ -147,19 +147,6 @@ record_vectors_conformance :: proc(t: ^testing.T) {
 		if vectors_writing() do vectors_save(t, "fingerprint.json", root)
 	}
 
-	// positions.json: record_positions(n) for each count.
-	if root, ok := vectors_parse(t, #load("testdata/record_vectors/positions.json"), "positions.json"); ok {
-		o := jobj()
-		for cv in json_array(root, "counts") {
-			n := int(cv.(json.Integer))
-			keys := make([dynamic]json.Value)
-			for k in record_positions(n) do append(&keys, json.String(k))
-			o[fmt.tprintf("%d", n)] = json.Array(keys)
-		}
-		vectors_check(t, root, json.Object(o), "positions")
-		if vectors_writing() do vectors_save(t, "positions.json", root)
-	}
-
 	// hlc.json: a clock driven through now/observe steps.
 	if root, ok := vectors_parse(t, #load("testdata/record_vectors/hlc.json"), "hlc.json"); ok {
 		for item in root.(json.Array) {
@@ -183,36 +170,22 @@ record_vectors_conformance :: proc(t: ^testing.T) {
 		if vectors_writing() do vectors_save(t, "hlc.json", root)
 	}
 
-	// conversion.json: a change list → the converted record, through the ABI.
-	if root, ok := vectors_parse(t, #load("testdata/record_vectors/conversion.json"), "conversion.json"); ok {
-		for item in root.(json.Array) {
-			name := json_str(item, "name")
-			payload := jobj()
-			payload["action"] = json.String("from_changes")
-			payload["changes"], _ = json_field(item, "changes")
-			payload["devices"], _ = json_field(item, "devices")
-			result, err := dispatch("record", json.Object(payload))
-			testing.expectf(t, err == "", "%s: %s", name, err)
-			if err != "" do continue
-			vectors_check(t, item, result, name)
-		}
-		if vectors_writing() do vectors_save(t, "conversion.json", root)
-	}
-
-	// participants.json: conversion splits a discussion's participants into
-	// entries ({conversion: [changes, devices]}, through the ABI); the view
-	// joins them back and hides them ({view: [record]}, lossless state).
+	// participants.json: a discussion's participants are entries of their own
+	// in the record ({changes: [changes]}); the view joins them back and hides
+	// them ({view: [record]}). Both compared losslessly, discussion bytes too.
 	if root, ok := vectors_parse(t, #load("testdata/record_vectors/participants.json"), "participants.json"); ok {
-		for item in json_array(root, "conversion") {
+		for item in json_array(root, "changes") {
 			name := json_str(item, "name")
-			payload := jobj()
-			payload["action"] = json.String("from_changes")
-			payload["changes"], _ = json_field(item, "changes")
-			payload["devices"], _ = json_field(item, "devices")
-			result, err := dispatch("record", json.Object(payload))
-			testing.expectf(t, err == "", "%s: %s", name, err)
-			if err != "" do continue
-			vectors_check(t, item, result, name)
+			items := json_array(item, "changes")
+			changes := make([]Change, len(items))
+			for change, i in items do changes[i], _ = change_from_json(change)
+			state, sok := applied(changes)
+			testing.expect(t, sok, name)
+			record := committed(t, changes, name)
+			view := record_view(record)
+			view.updated_at = state.updated_at
+			got, want := string(marshal(record_state_to_json(&view))), string(marshal(record_state_to_json(&state)))
+			testing.expectf(t, got == want, "%s\n got: %s\nwant: %s", name, got, want)
 		}
 		for item in json_array(root, "view") {
 			name := json_str(item, "name")
@@ -488,144 +461,18 @@ record_patch_routing_rejects_bad_input :: proc(t: ^testing.T) {
 	testing.expect(t, !ok, "a patch for another object is refused")
 }
 
-// ── Conversion: view(from_object_state(replay)) == replay ────────────
-
+/** A state, lossless: every block in wire form (custom data always base64), no derived projections. */
 @(private = "file")
-fixture_devices :: proc() -> map[string]u32 {
-	devices := make(map[string]u32)
-	devices["fixture-author"] = 1
-	devices["fixture"] = 2
-	devices[""] = 0
-	return devices
-}
-
-@(test)
-record_view_equals_replay :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	fixtures_value, parse_err := json.parse(#load("replay_fixtures.json"), parse_integers = true)
-	testing.expect(t, parse_err == nil)
-	if parse_err != nil do return
-	checked := 0
-	for fixture in fixtures_value.(json.Array) {
-		name := json_str(fixture, "name")
-		items := json_array(fixture, "changes")
-		if len(items) == 0 do continue
-		changes := make([]Change, len(items))
-		for item, i in items do changes[i], _ = change_from_json(item)
-		replayed, ok := compute_state(changes)
-		testing.expect(t, ok, name)
-		state, writers, wok := record_writers_replay(changes)
-		testing.expect(t, wok, name)
-		testing.expect(t, string(marshal(object_to_json_value(&state))) == string(marshal(object_to_json_value(&replayed))), "the hook does not change replay")
-		record, err := record_from_object_state(&state, &writers, fixture_devices())
-		testing.expectf(t, err == "", "%s: %s", name, err)
-		view := record_view(record)
-		got := string(marshal(object_to_json_value(&view)))
-		repeated := state_drop_repeated_refs(&replayed)
-		testing.expectf(t, !repeated || name == "legacy child root serialized once even when repeated under later parent; UI hides custom binary data", "%s: only the legacy graph fixture repeats a block", name)
-		want := string(marshal(object_to_json_value(&replayed)))
-		testing.expectf(t, got == want, "%s\n got: %s\nwant: %s", name, got, want)
-		checked += 1
-	}
-	testing.expect(t, checked >= 10)
-}
-
-/** The same equality for the hand-written conversion vectors (participants.json's split ones included) and for replays seeded by a checkpoint. */
-@(test)
-record_view_equals_replay_conversion_and_checkpoints :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	devices := make(map[string]u32)
-	devices["fixture-author"] = 1
-	devices["fixture"] = 2
-	devices["alice"] = 3
-	devices["bob"] = 4
-	participants, _ := json.parse(#load("testdata/record_vectors/participants.json"), parse_integers = true)
-	conversions, _ := json.parse(#load("testdata/record_vectors/conversion.json"), parse_integers = true)
-	fixtures, _ := json.parse(#load("replay_fixtures.json"), parse_integers = true)
-	sources := []json.Array{fixtures.(json.Array), conversions.(json.Array), json_array(participants, "conversion")}
-	seeded := 0
-	for source, source_index in sources {
-		// participants.json: the discussion bytes too (the API form hides custom data).
-		lossless := source_index == 2
-		for fixture in source {
-			name := json_str(fixture, "name")
-			items := json_array(fixture, "changes")
-			if len(items) == 0 do continue
-			changes := make([]Change, len(items))
-			legacy_snapshot := false
-			for item, i in items {
-				changes[i], _ = change_from_json(item)
-				legacy_snapshot ||= changes[i].has_snapshot
-			}
-			check :: proc(t: ^testing.T, name: string, changes: []Change, cp: ^Checkpoint, devices: map[string]u32, lossless: bool) {
-				replayed, ok := compute_state(changes, checkpoint = cp)
-				testing.expect(t, ok, name)
-				state, writers, _ := record_writers_replay(changes, cp)
-				record, err := record_from_object_state(&state, &writers, devices)
-				testing.expectf(t, err == "", "%s: %s", name, err)
-				view := record_view(record)
-				state_drop_repeated_refs(&replayed)
-				got := string(marshal(object_to_json_value(&view)))
-				want := string(marshal(object_to_json_value(&replayed)))
-				testing.expectf(t, got == want, "%s\n got: %s\nwant: %s", name, got, want)
-				if !lossless do return
-				lossless_got := string(marshal(record_state_to_json(&view)))
-				lossless_want := string(marshal(record_state_to_json(&replayed)))
-				testing.expectf(t, lossless_got == lossless_want, "%s (lossless)\n got: %s\nwant: %s", name, lossless_got, lossless_want)
-			}
-			check(t, name, changes, nil, devices, lossless)
-			// Seeded: a checkpoint of the first change, then the rest.
-			if legacy_snapshot || len(changes) < 2 do continue
-			sorted := topo_sort(changes)
-			prefix := []Change{sorted[0]^}
-			partial, pok := compute_state(prefix)
-			if !pok do continue
-			cp := checkpoint_build(&partial, prefix, 1)
-			tail := make([dynamic]Change)
-			for c in sorted[1:] do append(&tail, c^)
-			check(t, name, tail[:], &cp, devices, lossless)
-			seeded += 1
-		}
-	}
-	testing.expect(t, seeded >= 3, "checkpoint-seeded conversions ran")
-}
-
-@(test)
-record_conversion_stamps_last_writer :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	id :: proc(n: u8) -> []byte {
-		out := make([]byte, 32)
-		for &b in out do b = n
-		return out
-	}
-	op_create := Operation{kind = .Object_Create, type_key = "page"}
-	set :: proc(key, text: string) -> Operation {
-		return Operation{kind = .Field_Set, key = key, value = Value{kind = .String, str = text}}
-	}
-	add_chat := Operation{kind = .Block_Add, block = Block{id = "m1", content = Block_Content{kind = .Custom, custom = Custom_Content{content_type = "chat"}}}}
-	c1 := Change{id = id(1), object_id = "o", timestamp = 1000, author = "alice"}
-	append(&c1.ops, op_create, set("name", "A"), set("tmp", "t"), add_chat)
-	c2 := Change{id = id(2), object_id = "o", timestamp = 2000, author = "bob"}
-	append(&c2.parent_ids, id(1))
-	append(&c2.ops, set("name", "B"), Operation{kind = .Field_Delete, key = "tmp"}, Operation{kind = .Block_Remove, block_id = "m1"})
-	changes := []Change{c1, c2}
-	state, writers, ok := record_writers_replay(changes)
-	testing.expect(t, ok)
-	devices := make(map[string]u32)
-	devices["alice"] = 1
-	devices["bob"] = 2
-	r, err := record_from_object_state(&state, &writers, devices)
-	testing.expect_value(t, err, "")
-	testing.expect(t, r.type.stamp == stamp_from_ms(1000, 1))
-	testing.expect_value(t, len(r.fields), 2)
-	for e in r.fields {
-		testing.expect(t, e.stamp == stamp_from_ms(2000, 2), e.key)
-		testing.expect(t, e.gone == (e.key == "tmp"), e.key)
-	}
-	testing.expect_value(t, len(r.messages), 1)
-	if len(r.messages) == 1 do testing.expect(t, r.messages[0].gone && r.messages[0].stamp == stamp_from_ms(2000, 2), "removed chat message is a message tombstone")
-
-	delete_key(&devices, "bob")
-	_, err = record_from_object_state(&state, &writers, devices)
-	testing.expect(t, err != "", "an author without a device index is an error")
+record_state_to_json :: proc(s: ^Object_State) -> json.Value {
+	o := jobj()
+	o["id"] = json.String(s.id)
+	o["typeKey"] = json.String(s.type_key)
+	o["fields"] = fields_to_json(s.fields, context.temp_allocator)
+	blocks := make([dynamic]json.Value)
+	for b in s.blocks do append(&blocks, block_to_json(b, context.temp_allocator, wire = true))
+	o["blocks"] = json.Array(blocks)
+	o["deleted"] = json.Boolean(s.deleted)
+	o["createdAt"] = json.Integer(s.created_at)
+	o["updatedAt"] = json.Integer(s.updated_at)
+	return json.Object(o)
 }

@@ -35,7 +35,7 @@ const needsDelivery = (entry: MailboxEntry, recipientId: string): boolean =>
 	entry.message.recipients.some((recipient) => recipient.objectId === recipientId) &&
 	!entry.deliveries.some((delivery) => delivery.recipient.objectId === recipientId && delivery.status === "delivered");
 
-/** The DAG is the queue. A failed request never removes the sender copy. */
+/** The store is the queue. A failed request never removes the sender copy. */
 export async function deliverOutbox(object: ObjectJSON): Promise<void> {
 	const current = await fetchObject(object.id);
 	for (const candidate of current.mailbox ?? []) {

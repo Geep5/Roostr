@@ -3,8 +3,8 @@
 How Roostr stores and syncs objects: the store on a computer
 (`src/records*.odin`, synced by `harness/src/recordsync.ts`) and the app's
 replica (`RoostrWebsite/app/crates/roostr-replica`) hold the same records,
-speak the same wire format and reach the same state. The last section says
-what happens to a store from before records.
+speak the same wire format and reach the same state. "An older
+store" says what to do with one from before records.
 
 ## In one paragraph
 
@@ -355,12 +355,11 @@ Tombstones are kept: nothing drops them yet.
   `journal/<stamp hex>-<objectId>.pb` (one Patch per local write, removed on
   the relay's `OK`), `hlc` (the clock's last stamp time),
   `devices.json` (author / device key → stamp index; this install's key is
-  `device-id`), `records/.converted` (what was here before records is
-  converted, with any failures).
-- **Mutations** plan a `Change`; `commit_change` replays it on the
-  record's view with the writer hook and writes the entries it wrote (even
+  `device-id`).
+- **Mutations** plan a `Change`; `commit_change` applies it to the
+  record's view and writes the entries it wrote (even
   with an unchanged value: `updated_at` moves) plus what the
-  replay changed on the side (layout unwraps, width resets), all at one HLC
+  change moved on the side (layout unwraps, width resets), all at one HLC
   stamp of this device. A block written with the shape it already had (the
   idempotent root add of `chat_post`) is left out unless nothing else
   changed, so it cannot overwrite another device's newer edit. Unchanged
@@ -620,44 +619,25 @@ peer-to-peer only. Reading: local store, then peers, then Blossom (decrypt,
 check `file_hash`, keep locally). `GLON_BLOSSOM_BACKFILL=1` uploads every
 local File lacking `blob_sha256` once at file-peer start.
 
-## Upgrading an older store
+## An older store
 
 Until December 2026 an object was a chain of content-addressed changes
 (`changes/`), folded now and then into bases (`bases/`, before them
-`checkpoints/`), and those were what synced. The daemon opens such a data
-folder by itself: with no `records/.converted`, the first start
-(`src/record_convert.odin`) replays every object once
-(`record_from_object_state`) and writes its record. Nothing in the old
-folders is written, moved or deleted. A device of the app converts its
-database the same way.
+`checkpoints/`), and those were what synced. Nothing here reads them any more.
 
-- **Stamps**: every entry gets the time and author of the change that last
-  wrote it (`Replay_Hook`); keys a change removed become tombstones; what a
-  base holds gets the base's `updated_at` and device 0; positions come from
-  `pin_key_between` by bisection over each sibling list.
-- **Edits never sent** are kept, and go into the journal as patches of just
-  the entries they last wrote. The rest of the old store is not sent as edits;
-  it is in the packs this computer builds, as any record is. Sync
-  catches up with the relay before any of it goes out, so a newer edit made
-  elsewhere wins, edits to an object vanished since are dropped, and one
-  binned since stays in the bin.
-- **An edit made offline on a base that was replaced since** (`core/bases.odin`
-  `base_classify`, `base_rebase`) is replayed on the current base, stamped no
-  earlier than that base: it wins over what the base held, never over
-  something written later.
-- **Damaged files** are skipped and named in the log, left where they are. An
-  object that does not replay is listed in the marker and the log. If a
-  record cannot be written (a full disk) the store stops instead of going on
-  without it; the next start converts again.
-- **Dry run**: `glon-odin records-check [objectId]` (offline, reads
-  `GLON_DATA`, changes nothing) converts every object, views it back and
-  compares.
+- **A computer** whose data folder holds them and was never converted (no
+  `records/.converted`) does not open it: the store says so and exits,
+  changing nothing (`src/records.odin` `records_unconverted`). The version
+  tagged `before-chain-removal` in this repository converts it at its first
+  start; after that any later version opens it. A converted folder keeps the
+  old files; they can be deleted.
+- **The app** (a phone, a browser, the Mac app without a store) loads the
+  account from the relay as a new device does. What an app from before
+  records kept stays in its database unread until logging out clears it;
+  edits it never sent are in there only.
 
 The events of the old sync (kinds 1078, 1079, 31078, 1080) are no longer
 read, written or deleted; those still on a relay stay there, encrypted.
-
-Test: `harness/src/old-store.test.ts` opens a folder written by the last
-store of that kind (`fixtures/old-store.tgz`).
 
 ## Open questions
 

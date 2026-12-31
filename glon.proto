@@ -7,19 +7,18 @@ package glon;
 // ── Changes ──────────────────────────────────────────────────────
 //
 // A Change is one mutation of an object. The engine plans one per write and
-// turns it into the entries it wrote (a Patch); it is not kept. A store from
-// before records kept every one: content-addressed (id = SHA-256(encode(change
-// with id zeroed))), parent edges forming a DAG.
+// turns it into the entries it wrote (a Patch); it is not kept. Its id,
+// SHA-256(encode(change with id zeroed)), names the layout blocks it makes.
 
 message Change {
   bytes  id         = 1;    // SHA-256 content address
   string object_id  = 2;    // stable object identifier
-  repeated bytes parent_ids = 3;  // DAG edges to parent changes
+  repeated bytes parent_ids = 3;  // unused
   repeated Operation ops    = 4;  // mutations in this change
   int64  timestamp  = 5;    // unix ms
   string author     = 6;    // author/device identifier
 
-  // An older store's shortcut: replay starts at the newest one.
+  // The object it starts from, in fixtures.
   ObjectSnapshot snapshot = 7;
 
   // Field 22 was AuthExtension (chain-mode); removed in the chain-mode strip.

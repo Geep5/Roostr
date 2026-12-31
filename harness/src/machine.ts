@@ -2,7 +2,7 @@
  * Which machine serves what - this machine's view of the rule in
  * `docs/object-serving.md`.
  *
- * Responsibility is a function of DAG state that every machine evaluates
+ * Responsibility is a function of stored state that every machine evaluates
  * identically: an object is served by its `served_by` pin, else by the pin
  * of the first agent on its guest list (`agent`) that has one, unless its
  * Skills name catalog software that machine does not have working - then
@@ -110,7 +110,7 @@ export function invalidateServing(): void {
 	servingCache.clear();
 }
 
-/** Every machine object in the DAG (cached). */
+/** Every machine object in the store (cached). */
 export async function machines(): Promise<MachineRow[]> {
 	if (rosterCache && Date.now() - rosterCache.at < TTL_MS) return rosterCache.rows;
 	const rows = (await queryAll({ type: MACHINE_TYPE })).map((m) => {

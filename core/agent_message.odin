@@ -1,6 +1,6 @@
 package core
 
-// Immutable envelopes are copied between object DAGs. Delivery and processing
+// Immutable envelopes are copied between objects. Delivery and processing
 // receipts live below each envelope, never inside its signed/canonical bytes.
 import "core:encoding/base64"
 import "core:encoding/json"
@@ -398,7 +398,7 @@ message_validate :: proc(m: Agent_Message, states: map[string]^Object_State, obj
 		if seen[e.object_id] do return "duplicate recipient object"
 		seen[e.object_id] = true
 		// The sender's own object is a valid recipient only for ANOTHER agent on
-		// its guest list (co-guests share one DAG: the outbox copy is the inbox).
+		// its guest list (co-guests share one object: the outbox copy is the inbox).
 		if m.sender.agent_id != "" && e.object_id == object_id && (e.agent_id == "" || e.agent_id == m.sender.agent_id) do return "agent sender cannot target its own object"
 		if err := message_endpoint_error(e, states, source, false, m.operation, m.reply_to); err != "" do return err
 	}
@@ -527,7 +527,7 @@ message_mutation :: proc(plan: ^Mutation_Plan, parsed: json.Value, input: Mutati
 			if target == nil || target.deleted do return "live recipient object required"
 			if err := message_endpoint_error(endpoint, input.states, s, false, m.operation, m.reply_to); err != "" do return err
 			// Canonical sender bytes, NOT any envelope supplied by the caller.
-			// Commit order is significant: receipt means receiver DAG recorded it.
+			// Commit order is significant: receipt means the receiver has recorded it.
 			data := make([]byte, len(block.content.custom.data), context.temp_allocator)
 			copy(data, block.content.custom.data)
 			owned, _ := decode_agent_message(data, context.temp_allocator)

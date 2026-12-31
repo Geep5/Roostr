@@ -30,7 +30,7 @@ replay :: proc(v: ^Vault) -> bool {
 		grouped[change.object_id] = list
 	}
 	for object_id, list in grouped {
-		state, ok := compute_state(list[:], context.temp_allocator)
+		state, ok := applied(list[:], context.temp_allocator)
 		if !ok do return false
 		ptr := new(Object_State, context.temp_allocator)
 		ptr^ = state

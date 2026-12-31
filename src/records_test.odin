@@ -1,9 +1,8 @@
 package glon
 
 // The store on records (src/records.odin): every mutation turns into a patch
-// on the object's record, and the record's view is the object a replay of
-// the same changes shows. Also: conversion on first start,
-// persistence across restarts, the journal, the hybrid clock, per-device
+// on the object's record, and the record's view is the object the same
+// changes leave when applied. Also: persistence across restarts, the journal, the hybrid clock, per-device
 // directory counters and per-participant entries. Runs inside
 // store_durability_contract: the store is one global.
 
@@ -17,33 +16,29 @@ import "core:strings"
 import "core:testing"
 import "../core"
 
-/** Every change committed, as the DAG would hold it (parents = the previous change of the object). */
+/** Every change committed, kept beside the store: what its records must show. */
 @(private = "file")
 Twin :: struct {
 	changes: [dynamic]core.Change,
-	heads:   map[string][]byte,
-	retyped: map[string]bool, // a later Object_Create moved the DAG's createdAt
+	seen:    map[string]bool,
+	retyped: map[string]bool, // a later Object_Create moved createdAt
 }
 
 @(private = "file")
 twin_make :: proc() -> Twin {
-	return Twin{changes = make([dynamic]core.Change, context.temp_allocator), heads = make(map[string][]byte, allocator = context.temp_allocator), retyped = make(map[string]bool, allocator = context.temp_allocator)}
+	return Twin{changes = make([dynamic]core.Change, context.temp_allocator), seen = make(map[string]bool, allocator = context.temp_allocator), retyped = make(map[string]bool, allocator = context.temp_allocator)}
 }
 
-twin_commit :: proc(t: ^testing.T, tw: ^Twin, change: ^core.Change, old := false) -> bool {
-	change.parent_ids = make([dynamic][]byte, context.temp_allocator)
-	if head, ok := tw.heads[change.object_id]; ok {
-		append(&change.parent_ids, head)
+twin_commit :: proc(t: ^testing.T, tw: ^Twin, change: ^core.Change) -> bool {
+	if change.object_id in tw.seen {
 		for op in change.ops do if op.kind == .Object_Create do tw.retyped[change.object_id] = true
 	}
-	if old {
-		old_change_write(t, change, local = true, published = true)
-	} else if !commit_change(change) {
+	if !commit_change(change) {
 		testing.expectf(t, false, "commit on %s", change.object_id)
 		return false
 	}
 	append(&tw.changes, change^)
-	tw.heads[strings.clone(change.object_id, context.temp_allocator)] = change.id
+	tw.seen[strings.clone(change.object_id, context.temp_allocator)] = true
 	return true
 }
 
@@ -109,15 +104,14 @@ all_objects_json :: proc() -> map[string]string {
 	return out
 }
 
-/** The DAG twin's object, as the API shows it (createdAt dropped where a re-create moved it: see records_contract). */
+/** The object as its changes leave it, as the API shows it (createdAt dropped where a re-create moved it: see records_contract). */
 @(private = "file")
-dag_json :: proc(tw: ^Twin, object_id: string, keep_created := true) -> (string, bool) {
-	changes := make([dynamic]core.Change, context.temp_allocator)
-	for c in tw.changes do if c.object_id == object_id do append(&changes, c)
+changes_json :: proc(tw: ^Twin, object_id: string, keep_created := true) -> (string, bool) {
+	changes := make([dynamic]^core.Change, context.temp_allocator)
+	for &c in tw.changes do if c.object_id == object_id do append(&changes, &c)
 	if len(changes) == 0 do return "", false
-	state, ok := core.compute_state(changes[:], context.temp_allocator)
-	if !ok do return "", false
-	core.state_drop_repeated_refs(&state, context.temp_allocator)
+	state := core.Object_State{id = object_id}
+	if !core.replay_apply(&state, nil, changes[:], 0, context.temp_allocator) do return "", false
 	v := core.object_to_json_value(&state)
 	if !keep_created do delete_key(&v.(json.Object), "createdAt")
 	return string(core.marshal(v)), true
@@ -134,11 +128,11 @@ without_created :: proc(s: string) -> string {
 @(private = "file")
 expect_same :: proc(t: ^testing.T, tw: ^Twin, object_id: string, label: string) {
 	retyped := object_id in tw.retyped
-	want, wok := dag_json(tw, object_id, keep_created = !retyped)
+	want, wok := changes_json(tw, object_id, keep_created = !retyped)
 	got, gok := object_json(object_id)
-	testing.expectf(t, wok && gok, "%s: %s held in both (dag %v, record %v)", label, object_id, wok, gok)
+	testing.expectf(t, wok && gok, "%s: %s held in both (changes %v, record %v)", label, object_id, wok, gok)
 	if retyped do got = without_created(got)
-	testing.expectf(t, got == want, "%s: %s\n record: %s\n    dag: %s", label, object_id, got, want)
+	testing.expectf(t, got == want, "%s: %s\n record: %s\nchanges: %s", label, object_id, got, want)
 }
 
 @(private = "file")
@@ -162,20 +156,6 @@ field_entry :: proc(r: core.Record, key: string) -> (core.Record_Entry, bool) {
 }
 
 @(private = "file")
-file_count :: proc(dir: string) -> int {
-	n := 0
-	handle, err := os.open(dir)
-	if err != nil do return 0
-	entries, _ := os.read_dir(handle, -1, context.temp_allocator)
-	os.close(handle)
-	for e in entries {
-		if e.type == .Directory do n += file_count(e.fullpath)
-		else do n += 1
-	}
-	return n
-}
-
-@(private = "file")
 hlc_on_disk :: proc(root: string) -> u64 {
 	path, _ := filepath.join({root, "hlc"}, context.temp_allocator)
 	data, _ := os.read_entire_file(path, context.temp_allocator)
@@ -194,51 +174,11 @@ records_contract :: proc(t: ^testing.T) {
 	root := test_root("records")
 	defer os.remove_all(root)
 
-	// ── Conversion on first start ─────────────────────────────────
-	// A data folder from before records: two objects, one edited twice.
-	store_init(root)
-	dag := twin_make()
-	for spec in ([][3]string{{"conv-a", "note", "first"}, {"conv-b", "task", "b"}}) {
-		c: core.Change
-		c.object_id = spec[0]
-		c.timestamp = 1_700_000_000_000
-		c.author = "author-a"
-		c.ops = make([dynamic]core.Operation, context.temp_allocator)
-		append(&c.ops, core.Operation{kind = .Object_Create, type_key = spec[1]}, core.Operation{kind = .Field_Set, key = "name", value = core.string_value(spec[2])})
-		twin_commit(t, &dag, &c, old = true)
-	}
-	edit: core.Change
-	edit.object_id = "conv-a"
-	edit.timestamp = 1_700_000_001_000
-	edit.author = "author-b"
-	edit.ops = make([dynamic]core.Operation, context.temp_allocator)
-	append(&edit.ops, core.Operation{kind = .Field_Set, key = "name", value = core.string_value("second")})
-	append(&edit.ops, core.Operation{kind = .Block_Add, block = core.Block{id = "p1", content = {kind = .Text, text = {text = "para"}}}})
-	twin_commit(t, &dag, &edit, old = true)
-	changes_dir, _ := filepath.join({root, "changes"}, context.temp_allocator)
-	dag_files := file_count(changes_dir)
-
-	store_invalidate()
-	expect_all_same(t, &dag, "converted")
-	testing.expect(t, os.exists(records_marker()), "conversion is marked done")
-	testing.expect_value(t, file_count(changes_dir), dag_files) // the DAG is untouched
-	rec_a, has_a := record_of("conv-a")
-	testing.expect(t, has_a, "conv-a has a record on disk")
-	name_entry, _ := field_entry(rec_a, "name")
-	testing.expect_value(t, core.stamp_ms(name_entry.stamp.time), 1_700_000_001_000)
-	testing.expect(t, name_entry.stamp.device == g_records.devices["author-b"] && name_entry.stamp.device != 0, "the stamp's device is the last writer")
-	testing.expect(t, "author-a" in g_records.devices && device_id() in g_records.devices, "the device table holds every author and this device")
-	testing.expect(t, g_records.hlc.last >= name_entry.stamp.time, "the clock is past every converted stamp")
-	marker_before, _ := os.read_entire_file(records_marker(), context.temp_allocator)
-	// A second start reads records, never converts again.
 	store_init(root)
 	store_invalidate()
-	_ = all_objects_json()
-	marker_after, _ := os.read_entire_file(records_marker(), context.temp_allocator)
-	testing.expect(t, string(marker_before) == string(marker_after), "conversion runs once")
+	tw := twin_make()
 
-	// ── Mutations: the record shows what the DAG shows ────────────
-	tw := dag // the twin continues the converted history
+	// ── Mutations: the record shows what the changes leave ─────────
 	space := act(t, &tw, p("channel_create", {"name", "Records space"}))
 	space_id := core.json_str(json.Object(space), "id")
 	expect_all_same(t, &tw, "channel_create")
@@ -405,7 +345,7 @@ records_contract :: proc(t: ^testing.T) {
 	// ── Journal: one patch per write, stamped by this device, in order ──
 	journal := records_journal_list()
 	committed := 0
-	for c in tw.changes[len(dag.changes):] do committed += 1
+	for c in tw.changes do committed += 1
 	testing.expectf(t, len(journal) > 0 && len(journal) <= committed, "journal holds the writes (%d patches, %d changes)", len(journal), committed)
 	last: u64
 	for item in journal {
@@ -495,5 +435,4 @@ records_contract :: proc(t: ^testing.T) {
 	testing.expect(t, !os.exists(unsent), "a vanished object's unsent patch is purged")
 	testing.expect(t, os.exists(notice) && os.exists(kept), "a purge leaves the vanish notice and other objects' patches")
 	_, _ = os.remove(notice), os.remove(kept)
-	testing.expect_value(t, file_count(changes_dir), dag_files) // still untouched
 }

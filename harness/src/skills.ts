@@ -1,6 +1,6 @@
 /**
  * Skills — OMP's progressive-disclosure pattern (skill:// + description-only
- * prompt listing) on DAG objects instead of SKILL.md dirs:
+ * prompt listing) on objects instead of SKILL.md dirs:
  *   skill object  {name, description, key?} + body text blocks
  * The system prompt lists name+description only; the agent reads the body
  * on demand via the skill_read tool. Channel `instructions` objects are the

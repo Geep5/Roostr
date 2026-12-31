@@ -19,7 +19,7 @@ package core
 //
 // Counts are summed over devices. Each device writes only its own
 // `count:*:<device>` fields, so concurrent edits on different devices never
-// collide in the DAG: every mutation adds its deltas to its device's field,
+// collide in the record: every mutation adds its deltas to its device's field,
 // and the builder (on a device that holds everything) writes its own field
 // as the exact total minus the other devices' fields.
 //

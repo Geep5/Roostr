@@ -5,7 +5,7 @@
  * category becomes the
  * `kb_category` property, the customer-vs-staff filename convention becomes
  * `kb_audience`, and each `##` section becomes one entry whose body is
- * native blocks (`>` response templates stay quote blocks). Edits are DAG
+ * native blocks (`>` response templates stay quote blocks). Edits are store
  * changes - history, sync, in-app editing - instead of shell edits on one
  * machine.
  *

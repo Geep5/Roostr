@@ -9,11 +9,11 @@ dispatch :: proc(method: string, payload: json.Value) -> (json.Value, string) {
 	switch method {
 	// Changes, conversations and agent messages: one codec, reached by every host.
 	case "codec": return codec_dispatch(payload)
-	// State records (docs/state-objects.md): the patch a change writes, and conversion.
-	case "record": return record_dispatch(payload)
+	// State records (docs/state-objects.md): the patch a change writes.
+	case "record": return record_patch_dispatch(payload)
 	case "query": return query_dispatch(payload)
 	case "mutation": return mutation_dispatch(payload)
-	// The vanish ledger, and what a device still holds from before records.
+	// The vanish ledger.
 	case "sync": return sync_dispatch(payload)
 	case "serving": return serving_dispatch(payload)
 	case: return nil, "unknown core method"

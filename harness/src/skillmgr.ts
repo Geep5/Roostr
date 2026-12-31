@@ -621,7 +621,7 @@ export async function disableSkill(key: string): Promise<void> {
 	if (!entry) throw new Error(`unknown skill: ${key}`);
 	const { status } = await localStatus(key);
 	if (PRESENT[status]) await recordSkill(entry, "disabled");
-	// Skill object stays in the DAG but stops being listed (device filter).
+	// Skill object stays in the store but stops being listed (device filter).
 }
 
 export async function uninstallSkill(key: string): Promise<SkillPhase> {

@@ -1,5 +1,5 @@
 /**
- * A message the agent has not answered is pending, wherever the DAG merged
+ * A message the agent has not answered is pending, wherever the store merged
  * it into the block list.
  *
  * Block order is merge order: a phone whose replica was behind commits with

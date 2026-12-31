@@ -8,8 +8,8 @@
  * an SSE broadcast to every client, a relay publish, and a state
  * invalidation that replayed the agent's whole history. An idle machine
  * spent 100% of its commits saying "still alive" - 47% of this vault's 22k
- * changes sat on five agent objects. Liveness cannot live in the DAG
- * cheaply, and the DAG is the only source of truth this app reads, so the
+ * changes sat on five agent objects. Liveness cannot live in the store
+ * cheaply, and the store is the only source of truth this app reads, so the
  * answer is not to report it. What this roster still says is narrower and
  * durable: which agents this machine will serve.
  */
@@ -20,7 +20,7 @@ interface RosterFile {
 	version: 1;
 	agents: string[];
 	/**
-	 * Stable id for THIS machine. The claim published to the DAG is keyed on
+	 * Stable id for THIS machine. The claim published to the store is keyed on
 	 * it rather than on the hostname, so renaming the Mac edits one name
 	 * instead of orphaning the claim and minting a second machine object.
 	 */

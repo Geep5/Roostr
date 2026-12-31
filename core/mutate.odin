@@ -253,7 +253,7 @@ mutation_plan_action :: proc(parsed: json.Value, input: Mutation_Input) -> (Muta
 		// A caller-chosen id makes creation idempotent across machines: an
 		// importer that derives the id from its source (a Gmail thread) and
 		// runs on two computers at once writes ONE object - concurrent
-		// creates merge in the object's DAG, and blocks added under fixed
+		// creates merge in the object's record, and blocks added under fixed
 		// ids are skipped on replay when already there. Create-if-absent:
 		// an id this replica already holds (live or binned) changes nothing
 		// and answers `existed`, so a late create never resets its fields.
@@ -344,7 +344,7 @@ mutation_plan_action :: proc(parsed: json.Value, input: Mutation_Input) -> (Muta
 		mutation_add(&plan, input, id, ops[:])
 		// Back-dating: an imported object keeps its source's creation time.
 		// createdAt is the timestamp of the Change holding Object_Create
-		// (dag.odin replay_apply), so only a caller-chosen id - an import -
+		// (state.odin replay_apply), so only a caller-chosen id - an import -
 		// may set it, and never into the future.
 		if created_at, has_created := json_int(parsed, "created_at"); has_created {
 			if json_str(parsed, "id") == "" do return plan, "created_at needs a caller-chosen id"

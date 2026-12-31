@@ -33,7 +33,7 @@
  * minute/hour repeats are completed by the scheduler after each run, or
  * the first unfinished one would stop them for good.
  *
- * No state beyond the timer: a restart re-arms from the DAG, and missed
+ * No state beyond the timer: a restart re-arms from the store, and missed
  * occurrences (sleep, downtime) fire on the next arm, each once.
  */
 

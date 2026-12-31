@@ -40,7 +40,7 @@ apply :: proc(v: ^Vault, request: json.Object) -> (planned: [dynamic]Change, err
 		append(&planned, c)
 		list := make([dynamic]Change, context.temp_allocator)
 		for x in v.changes do if x.object_id == c.object_id do append(&list, x)
-		state, ok := compute_state(list[:], context.temp_allocator)
+		state, ok := applied(list[:], context.temp_allocator)
 		if !ok do return nil, "replay failed"
 		ptr := new(Object_State, context.temp_allocator)
 		ptr^ = state

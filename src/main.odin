@@ -5,7 +5,6 @@ package glon
 //   glon-odin serve [port]     HTTP API + SSE (default 7333)
 //   glon-odin list             object summaries
 //   glon-odin dump <objectId>  computed state as JSON (parity testing)
-//   glon-odin records-check [objectId]  offline dry run of converting a store from before records
 //   glon-odin journal          the unsent patches
 //   glon-odin pass install <extension-id>  register Roostr Ext's native host with Chrome
 
@@ -47,8 +46,6 @@ main :: proc() {
 			os.exit(1)
 		}
 		cli_dump(args[2])
-	case "records-check":
-		cli_records_check(len(args) > 2 ? args[2] : "")
 	case "journal":
 		cli_journal()
 	case "key-export":
@@ -63,10 +60,6 @@ main :: proc() {
 		got := bech32_encode("nsec", raw)
 		want := "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
 		fmt.println(got == want ? "PASS" : "FAIL", got)
-	case "cosmos":
-		shot := ""
-		if len(args) > 3 && args[2] == "--shot" do shot = args[3]
-		cosmos(shot)
 	case "serve":
 		port := 7333
 		if len(args) > 2 {
@@ -75,7 +68,7 @@ main :: proc() {
 		bootstrap_space_defaults()
 		serve(port)
 	case:
-		fmt.eprintln("usage: glon-odin [serve [port] | list | dump <objectId> | records-check [objectId] | journal | key-export]")
+		fmt.eprintln("usage: glon-odin [serve [port] | list | dump <objectId> | journal | key-export]")
 		os.exit(1)
 	}
 }

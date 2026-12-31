@@ -83,7 +83,7 @@ store_durability_contract :: proc(t: ^testing.T) {
 
 	device_record_contract(t)
 	space_vanish_contract(t)
-	record_convert_contract(t)
+	old_format_contract(t)
 	records_contract(t)
 	identity_archive_contract(t)
 }
@@ -95,9 +95,10 @@ identity_archive_contract :: proc(t: ^testing.T) {
 	defer os.remove_all(root)
 	store_init(root)
 	store_invalidate()
-	old := change_for("theirs", "from before records")
-	old_change_write(t, &old, local = true)
+	theirs := change_for("theirs", "another identity's")
+	testing.expect(t, commit_change(&theirs))
 	testing.expect_value(t, loaded_objects(), 1)
+	old_object(t, root)
 	mine := change_for("mine", "a record")
 	testing.expect(t, commit_change(&mine))
 	arch := identity_archive("logout")
@@ -109,4 +110,28 @@ identity_archive_contract :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, commit_change(&mine), "the emptied store takes writes")
 	testing.expect_value(t, loaded_objects(), 1)
+}
+
+/** What a store from before records leaves in its folder: one change of one object. */
+@(private = "file")
+old_object :: proc(t: ^testing.T, root: string) {
+	dir, _ := filepath.join({root, "changes", "an-object"}, context.temp_allocator)
+	testing.expect(t, os.make_directory_all(dir) == nil || os.exists(dir))
+	path, _ := filepath.join({dir, "00.pb"}, context.temp_allocator)
+	testing.expect(t, os.write_entire_file(path, []byte{1}) == nil)
+}
+
+/** A folder in the old format is recognized, so it never opens as an empty store; one that was converted, or is new, opens. */
+@(private = "file")
+old_format_contract :: proc(t: ^testing.T) {
+	root := test_root("old-format")
+	defer os.remove_all(root)
+	store_init(root)
+	testing.expect(t, !records_unconverted(), "a new folder")
+	old_object(t, root)
+	testing.expect(t, records_unconverted(), "changes, and nothing says they were converted")
+	os.make_directory(records_root())
+	done, _ := filepath.join({records_root(), ".converted"}, context.temp_allocator)
+	testing.expect(t, os.write_entire_file(done, transmute([]byte)string("{}")) == nil)
+	testing.expect(t, !records_unconverted(), "converted")
 }

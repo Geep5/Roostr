@@ -580,53 +580,20 @@ record_view_join_participants :: proc(s: ^Object_State, allocator := context.all
 	resize(&s.fields, kept)
 }
 
-/**
- * A record gives every block one place, so a legacy graph that lists a
- * block under a parent AND emits it elsewhere (tree_serialize prints it
- * once, the parent keeps the dangling reference) loses that extra
- * reference. Drops it from a replayed state the way conversion does - a
- * child reference to a block already placed earlier in preorder - so the
- * state compares equal to record_view. True when something was dropped.
- */
-state_drop_repeated_refs :: proc(s: ^Object_State, allocator := context.allocator) -> bool {
-	exists := make(map[string]bool, allocator = context.temp_allocator)
-	for b in s.blocks do exists[b.id] = true
-	placed := make(map[string]bool, allocator = context.temp_allocator)
-	changed := false
-	for &b in s.blocks {
-		placed[b.id] = true
-		kept := make([dynamic]string, allocator)
-		for c in b.children_ids {
-			if c in exists && c in placed {
-				changed = true
-				continue
-			}
-			placed[c] = true
-			append(&kept, c)
-		}
-		b.children_ids = kept
-	}
-	return changed
-}
+// ── What a change wrote ──────────────────────────────────────────────
 
-// ── Conversion: replayed DAG state → record ──────────────────────────
-
-/** Who last wrote an entry: that change's timestamp (ms) and author. */
-Record_Writer :: struct {
-	time:    i64,
-	author:  string,
-	seed:    bool, // written by the replay's seed (checkpoint / legacy snapshot): no author, device 0
+/** What is known of an entry after a change was applied. */
+Record_Write :: struct {
+	seed:    bool, // there before the change, and not written by it
 	message: bool, // blocks: last seen as a chat message
-	alive:   bool, // blocks: in the tree after the last change seen
+	alive:   bool, // blocks: in the tree after the change
 }
 
-/** Per entry key, the last change that wrote it, collected by a replay hook. */
-Record_Writers :: struct {
-	has_seed:   bool,
-	seed:       Record_Writer, // the seed's updated_at
-	slots:      map[string]Record_Writer, // "type", "deleted"
-	fields:     map[string]Record_Writer,
-	blocks:     map[string]Record_Writer, // blocks and messages
+/** Per entry key, what a change wrote, collected by a replay hook. */
+Record_Writes :: struct {
+	slots:      map[string]Record_Write, // "type", "deleted"
+	fields:     map[string]Record_Write,
+	blocks:     map[string]Record_Write, // blocks and messages
 	stored:     int, // Block_Tree.storage length at the last call
 	live_count: int, // Block_Tree.by_id size at the last call
 }
@@ -636,11 +603,9 @@ record_block_is_message :: proc(content: Block_Content) -> bool {
 }
 
 @(private = "file")
-writers_stamp_block :: proc(w: ^Record_Writers, id: string, by: Record_Writer, t: ^Block_Tree) {
+writes_block :: proc(w: ^Record_Writes, id: string, t: ^Block_Tree) {
 	if id == "" do return
-	entry := w.blocks[id] or_else Record_Writer{}
-	entry.time = by.time
-	entry.author = by.author
+	entry := w.blocks[id] or_else Record_Write{}
 	entry.seed = false
 	if b, ok := t.by_id[id]; ok {
 		entry.alive = true
@@ -651,52 +616,43 @@ writers_stamp_block :: proc(w: ^Record_Writers, id: string, by: Record_Writer, t
 	w.blocks[id] = entry
 }
 
-/** Replay_Hook.on_change for Record_Writers. */
-record_writers_on_change :: proc(data: rawptr, change: ^Change, seed: ^Snapshot, seed_ms: i64, t: ^Block_Tree) {
-	w := (^Record_Writers)(data)
+/** Replay_Hook.on_change for Record_Writes. */
+record_writes_on_change :: proc(data: rawptr, change: ^Change, t: ^Block_Tree) {
+	w := (^Record_Writes)(data)
 	if change == nil {
-		if seed != nil {
-			w.has_seed = true
-			w.seed = Record_Writer{time = seed_ms, seed = true}
-			for id, b in t.by_id {
-				w.blocks[id] = Record_Writer{time = seed_ms, seed = true, alive = true, message = record_block_is_message(b.content)}
-			}
-		}
+		for id, b in t.by_id do w.blocks[id] = Record_Write{seed = true, alive = true, message = record_block_is_message(b.content)}
 		w.stored = len(t.storage)
 		w.live_count = len(t.by_id)
 		return
 	}
-	by := Record_Writer{time = change.timestamp, author = change.author}
 	for op in change.ops {
 		switch op.kind {
 		case .None:
 		case .Object_Create:
-			w.slots[RECORD_TYPE_KEY] = by
-			w.slots[RECORD_DELETED_KEY] = by
+			w.slots[RECORD_TYPE_KEY] = {}
+			w.slots[RECORD_DELETED_KEY] = {}
 		case .Object_Delete:
-			w.slots[RECORD_DELETED_KEY] = by
+			w.slots[RECORD_DELETED_KEY] = {}
 		case .Field_Set, .Field_Delete:
-			w.fields[op.key] = by
+			w.fields[op.key] = {}
 		case .Block_Add, .Block_Move:
-			writers_stamp_block(w, op.kind == .Block_Add ? op.block.id : op.block_id, by, t)
+			writes_block(w, op.kind == .Block_Add ? op.block.id : op.block_id, t)
 			// Side and replace placement rewraps or removes the target.
 			if op.position == POS_LEFT || op.position == POS_RIGHT || op.position == POS_REPLACE {
-				writers_stamp_block(w, op.target_id, by, t)
+				writes_block(w, op.target_id, t)
 			}
 		case .Block_Remove, .Block_Update, .Block_Set_Align, .Block_Set_Background:
-			writers_stamp_block(w, op.block_id, by, t)
+			writes_block(w, op.block_id, t)
 		}
 	}
 	// Blocks the change created (its own and deterministic layout blocks).
-	for b in t.storage[w.stored:] do writers_stamp_block(w, b.id, by, t)
+	for b in t.storage[w.stored:] do writes_block(w, b.id, t)
 	created := len(t.storage) - w.stored
 	// Something left the tree (a removed subtree, an unwrapped layout): its
 	// removal is this change's write. Plain appends skip the scan.
 	if len(t.by_id) < w.live_count + created {
 		for id, &entry in w.blocks {
 			if entry.alive && id not_in t.by_id {
-				entry.time = by.time
-				entry.author = by.author
 				entry.seed = false
 				entry.alive = false
 			}
@@ -704,177 +660,6 @@ record_writers_on_change :: proc(data: rawptr, change: ^Change, seed: ^Snapshot,
 	}
 	w.stored = len(t.storage)
 	w.live_count = len(t.by_id)
-}
-
-@(private = "file")
-record_writers_make :: proc(allocator: runtime.Allocator) -> Record_Writers {
-	w: Record_Writers
-	w.slots = make(map[string]Record_Writer, allocator = allocator)
-	w.fields = make(map[string]Record_Writer, allocator = allocator)
-	w.blocks = make(map[string]Record_Writer, allocator = allocator)
-	return w
-}
-
-/** Replay once, as compute_state does, recording who last wrote each entry. */
-record_writers_replay :: proc(changes: []Change, checkpoint: ^Checkpoint = nil, allocator := context.allocator) -> (Object_State, Record_Writers, bool) {
-	w := record_writers_make(allocator)
-	hook := Replay_Hook{data = &w, on_change = record_writers_on_change}
-	state, ok := compute_state(changes, allocator, checkpoint, &hook)
-	return state, w, ok
-}
-
-/** The same for a device holding a base: state_from_base over its live deltas, the base as seed. */
-record_writers_replay_base :: proc(base: ^Checkpoint, live: []Change, allocator := context.allocator) -> (Object_State, Record_Writers, bool) {
-	w := record_writers_make(allocator)
-	hook := Replay_Hook{data = &w, on_change = record_writers_on_change}
-	state, ok := state_from_base(base, live, allocator, &hook)
-	return state, w, ok
-}
-
-/**
- * Fractional positions for `n` siblings in order: bisection with
- * pin_key_between, so keys stay short (about log62 n characters).
- */
-record_positions :: proc(n: int, allocator := context.allocator) -> []string {
-	out := make([]string, n, allocator)
-	assign :: proc(out: []string, lo, hi: int, a, b: string, has_b: bool, allocator: runtime.Allocator) {
-		if lo > hi do return
-		m := (lo + hi) / 2
-		k := pin_key_between(a, b, has_b, allocator)
-		out[m] = k
-		assign(out, lo, m - 1, a, k, true, allocator)
-		assign(out, m + 1, hi, k, b, has_b, allocator)
-	}
-	assign(out, 0, n - 1, "", "", false, allocator)
-	return out
-}
-
-/**
- * The record for a replayed state. Every entry is stamped (time of the change
- * that last wrote it, devices[its author]); keys a change removed become
- * tombstones; a live discussion's participants become field entries
- * (record_participants_split; record_view joins them back). Error text when
- * a writer's author has no device index or an entry has no writer at all.
- */
-record_from_object_state :: proc(state: ^Object_State, writers: ^Record_Writers, devices: map[string]u32, allocator := context.allocator) -> (Record, string) {
-	r: Record
-	r.object_id = state.id
-	r.created_at = state.created_at
-	r.fields = make([dynamic]Record_Entry, allocator)
-	r.blocks = make([dynamic]Record_Entry, allocator)
-	r.messages = make([dynamic]Record_Entry, allocator)
-
-	stamp_for :: proc(found: bool, by: Record_Writer, writers: ^Record_Writers, devices: map[string]u32) -> (Stamp, string) {
-		w := by
-		if !found {
-			if !writers.has_seed do return {}, "entry has no writer"
-			w = writers.seed
-		}
-		if w.seed do return stamp_from_ms(w.time, 0), ""
-		device, known := devices[w.author]
-		if !known do return {}, strings.concatenate({"author has no device index: ", w.author}, context.temp_allocator)
-		return stamp_from_ms(w.time, device), ""
-	}
-
-	slot_by, slot_found := writers.slots[RECORD_TYPE_KEY]
-	if slot_found || state.type_key != "" {
-		stamp, err := stamp_for(slot_found, slot_by, writers, devices)
-		if err != "" do return {}, err
-		r.type = Record_Entry{key = RECORD_TYPE_KEY, stamp = stamp, kind = .Value, value = Value{kind = .String, str = state.type_key}}
-	}
-	slot_by, slot_found = writers.slots[RECORD_DELETED_KEY]
-	if slot_found || state.deleted {
-		stamp, err := stamp_for(slot_found, slot_by, writers, devices)
-		if err != "" do return {}, err
-		r.deleted = Record_Entry{key = RECORD_DELETED_KEY, stamp = stamp, kind = .Value, value = Value{kind = .Bool, b = state.deleted}}
-	}
-
-	live_fields := make(map[string]bool, allocator = context.temp_allocator)
-	for f in state.fields {
-		live_fields[f.key] = true
-		by, found := writers.fields[f.key]
-		stamp, err := stamp_for(found, by, writers, devices)
-		if err != "" do return {}, err
-		append(&r.fields, Record_Entry{key = f.key, stamp = stamp, kind = .Value, value = f.value})
-	}
-	for key, by in writers.fields {
-		if key in live_fields do continue
-		stamp, err := stamp_for(true, by, writers, devices)
-		if err != "" do return {}, err
-		append(&r.fields, Record_Entry{key = key, stamp = stamp, gone = true, kind = .Value})
-	}
-
-	// Tree: a block not yet placed is a root; its listed children not yet
-	// placed are its children, in list order. state.blocks is preorder.
-	exists := make(map[string]bool, allocator = context.temp_allocator)
-	for b in state.blocks do exists[b.id] = true
-	parent := make(map[string]string, allocator = context.temp_allocator)
-	placed := make(map[string]bool, allocator = context.temp_allocator)
-	siblings := make(map[string][dynamic]string, allocator = context.temp_allocator)
-	roots := make([dynamic]string, context.temp_allocator)
-	for b in state.blocks {
-		if b.id not_in placed {
-			placed[b.id] = true
-			parent[b.id] = ""
-			append(&roots, b.id)
-		}
-		for c in b.children_ids {
-			if c not_in exists || c in placed do continue
-			placed[c] = true
-			parent[c] = b.id
-			list := siblings[b.id] or_else make([dynamic]string, context.temp_allocator)
-			append(&list, c)
-			siblings[b.id] = list
-		}
-	}
-	siblings[""] = roots
-	position := make(map[string]string, allocator = context.temp_allocator)
-	for _, list in siblings {
-		keys := record_positions(len(list), allocator)
-		for id, i in list do position[id] = keys[i]
-	}
-	for b in state.blocks {
-		if !placed[b.id] do continue
-		placed[b.id] = false // first occurrence only
-		by, found := writers.blocks[b.id]
-		stamp, err := stamp_for(found, by, writers, devices)
-		if err != "" do return {}, err
-		e := Record_Entry{key = b.id, stamp = stamp}
-		e.body = Entry_Body{parent = parent[b.id], position = position[b.id], content = b.content, fields = b.fields, align = b.align, background_color = b.background_color}
-		if record_block_is_message(b.content) {
-			e.kind = .Message
-			append(&r.messages, e)
-		} else {
-			e.kind = .Block
-			// Participants as their own entries, stamped as the block.
-			if stripped, parts, split := record_participants_split(b.content); split && len(parts) > 0 {
-				e.body.content = stripped
-				e.body.content.custom.data = slice.clone(stripped.custom.data, allocator)
-				prefix := record_participant_prefix(b.id)
-				for p, i in parts {
-					append(&r.fields, Record_Entry{key = strings.concatenate({prefix, p}, allocator), stamp = stamp, kind = .Value, value = Value{kind = .Int, i = i64(i)}})
-				}
-			}
-			append(&r.blocks, e)
-		}
-	}
-	for id, by in writers.blocks {
-		if id in exists do continue
-		stamp, err := stamp_for(true, by, writers, devices)
-		if err != "" do return {}, err
-		e := Record_Entry{key = id, stamp = stamp, gone = true}
-		if by.message {
-			e.kind = .Message
-			append(&r.messages, e)
-		} else {
-			e.kind = .Block
-			append(&r.blocks, e)
-		}
-	}
-	slice.sort_by(r.fields[:], proc(a, b: Record_Entry) -> bool {return a.key < b.key})
-	slice.sort_by(r.blocks[:], proc(a, b: Record_Entry) -> bool {return a.key < b.key})
-	slice.sort_by(r.messages[:], proc(a, b: Record_Entry) -> bool {return a.key < b.key})
-	return r, ""
 }
 
 // ── JSON (vectors and the "record" ABI method) ───────────────────────
@@ -1022,103 +807,4 @@ patch_from_json :: proc(v: json.Value, allocator := context.allocator) -> (Patch
 	ok: bool
 	if p.entries, ok = entries_from_json(v, "entries", allocator); !ok do return {}, false
 	return p, true
-}
-
-@(private = "file")
-writer_to_json :: proc(w: Record_Writer, block: bool, allocator := context.temp_allocator) -> json.Value {
-	o := jobj(allocator)
-	o["time"] = json.Integer(w.time)
-	o["author"] = json.String(w.author)
-	if w.seed do o["seed"] = json.Boolean(true)
-	if block do o["message"] = json.Boolean(w.message)
-	return json.Object(o)
-}
-
-/** {type?, deleted?, fields: {key: W}, blocks: {id: W}}, W = {time, author, message?}. */
-writers_to_json :: proc(w: ^Record_Writers, allocator := context.temp_allocator) -> json.Value {
-	o := jobj(allocator)
-	for slot in ([]string{RECORD_TYPE_KEY, RECORD_DELETED_KEY}) {
-		if by, ok := w.slots[slot]; ok do o[slot] = writer_to_json(by, false, allocator)
-	}
-	fields := jobj(allocator)
-	for key, by in w.fields do fields[key] = writer_to_json(by, false, allocator)
-	o["fields"] = json.Object(fields)
-	blocks := jobj(allocator)
-	for key, by in w.blocks do blocks[key] = writer_to_json(by, true, allocator)
-	o["blocks"] = json.Object(blocks)
-	return json.Object(o)
-}
-
-/**
- * The replayed state, lossless, for converting outside this engine: every
- * block (including "__content__") in wire form (custom data always base64).
- * No derived projections (conversations, mailbox).
- */
-record_state_to_json :: proc(s: ^Object_State, allocator := context.temp_allocator) -> json.Value {
-	o := jobj(allocator)
-	o["id"] = json.String(s.id)
-	o["typeKey"] = json.String(s.type_key)
-	o["fields"] = fields_to_json(s.fields, allocator)
-	blocks := make([dynamic]json.Value, allocator)
-	for b in s.blocks do append(&blocks, block_to_json(b, allocator, wire = true))
-	o["blocks"] = json.Array(blocks)
-	o["deleted"] = json.Boolean(s.deleted)
-	o["createdAt"] = json.Integer(s.created_at)
-	o["updatedAt"] = json.Integer(s.updated_at)
-	return json.Object(o)
-}
-
-/**
- * ABI method "record" (hosts without a native DAG replay, i.e. the Rust
- * engine, convert through this):
- *   {action: "writers", changes, checkpoint?} → {state, writers, seed?}
- *   {action: "from_changes", changes, checkpoint?, devices: {author: u32}}
- *     → {record, canonical: hex, hash: hex}
- *   {action: "patch", record?: hex canonical Record, change, stamp: {time, device}}
- *     → {patch: hex canonical Patch, record: hex merged Record}; an empty
- *     patch (nothing written) leaves the record as given.
- */
-record_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
-	action := json_str(payload, "action")
-	if action == "patch" do return record_patch_dispatch(payload)
-	if action != "writers" && action != "from_changes" do return nil, "unknown record action"
-	items_value, present := json_field(payload, "changes")
-	if !present do return nil, "record requires changes"
-	items, items_ok := items_value.(json.Array)
-	if !items_ok do return nil, "record changes must be an array"
-	checkpoint, checkpoint_error := optional_checkpoint(payload)
-	if checkpoint_error != "" do return nil, checkpoint_error
-	changes := make([]Change, len(items))
-	for item, i in items {
-		change, ok := change_from_json(item)
-		if !ok do return nil, "invalid record change"
-		if i > 0 && change.object_id != changes[0].object_id do return nil, "record changes must belong to one object"
-		changes[i] = change
-	}
-	state, writers, ok := record_writers_replay(changes, checkpoint)
-	if !ok do return nil, "record changes do not replay"
-
-	out := jobj()
-	if action == "writers" {
-		out["state"] = record_state_to_json(&state)
-		out["writers"] = writers_to_json(&writers)
-		if writers.has_seed do out["seed"] = writer_to_json(writers.seed, false)
-		return json.Object(out), ""
-	}
-	devices := make(map[string]u32, allocator = context.temp_allocator)
-	if table, has := json_field(payload, "devices"); has {
-		for pair in json_map_pairs(table, context.temp_allocator) {
-			n, is_int := pair.value.(json.Integer)
-			if !is_int || n < 0 || i64(n) > i64(max(u32)) do return nil, "record device index must be a u32"
-			devices[pair.key] = u32(n)
-		}
-	}
-	record, err := record_from_object_state(&state, &writers, devices)
-	if err != "" do return nil, err
-	bytes := record_encode(record, context.temp_allocator)
-	hash := sha256(bytes)
-	out["record"] = record_to_json(record)
-	out["canonical"] = json.String(string(hex.encode(bytes, context.temp_allocator)))
-	out["hash"] = json.String(string(hex.encode(hash[:], context.temp_allocator)))
-	return json.Object(out), ""
 }

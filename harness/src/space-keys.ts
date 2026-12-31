@@ -20,7 +20,7 @@
 
 import { finalizeEvent, nip19, nip44, verifyEvent, type Event, type Filter } from "nostr-tools";
 import { unwrapEvent, wrapEvent } from "nostr-tools/nip59";
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { API, apiFetch, type VanishedEntry } from "./api";
 import { sha256Hex } from "./blossom";
 import { dataRoot, npubToHex, type Identity } from "./identity";
@@ -87,22 +87,13 @@ function ledgerPath(): string {
 	return `${dataRoot()}/space-keys-sync.json`;
 }
 
-/** The ledger; on a computer upgraded from the old change sync, seeded once from that sync's state so old wraps are not handled twice. */
+/** The ledger; empty before the first write. */
 async function readLedger(): Promise<Ledger> {
 	try {
 		const saved = (await Bun.file(ledgerPath()).json()) as Partial<Ledger>;
 		return { invitesSent: saved.invitesSent ?? {}, wrapsSeen: saved.wrapsSeen ?? {} };
 	} catch {
 		/* none yet */
-	}
-	const legacy = `${dataRoot()}/sync-state.json`;
-	if (existsSync(legacy)) {
-		try {
-			const state = (await Bun.file(legacy).json()) as Partial<Ledger>;
-			return { invitesSent: state.invitesSent ?? {}, wrapsSeen: state.wrapsSeen ?? {} };
-		} catch {
-			/* unreadable: start empty */
-		}
 	}
 	return { invitesSent: {}, wrapsSeen: {} };
 }

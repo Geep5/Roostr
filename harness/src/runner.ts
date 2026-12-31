@@ -347,7 +347,7 @@ export async function publishSystemSnapshot(agentId: string, ref: ConvRef): Prom
  * is that object (an agent's own transcript lives on the agent object, so
  * ref.objectId === agentId there) and `ref.threadId` is the thread. Every
  * turn artifact (assistant text, tool_use, tool_result) is persisted to the
- * DAG as it happens — a crash resumes cleanly via repairToolPairs.
+ * store as it happens — a crash resumes cleanly via repairToolPairs.
  */
 export async function runTurn(agentId: string, ref: ConvRef, opts: RunOptions = {}): Promise<string> {
 	let overflowRetries = 0;

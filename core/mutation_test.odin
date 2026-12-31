@@ -124,7 +124,7 @@ mutation_seed_converges :: proc(t: ^testing.T) {
 		states := make(map[string]^Object_State)
 		states[channel.id] = &channel
 		for id, changes in history {
-			state, ok := compute_state(changes[:])
+			state, ok := applied(changes[:])
 			testing.expect(t, ok, id)
 			states[id] = new_clone(state)
 		}

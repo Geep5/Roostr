@@ -1,8 +1,8 @@
 /**
  * HTTP client for the Roostr Odin server. The harness is a pure client of
- * the DAG: every read is /api/objects | /api/query, every write is
+ * the store: every read is /api/objects | /api/query, every write is
  * /api/mutate, and wakeups arrive over /api/events SSE. Nothing here holds
- * state that the DAG doesn't.
+ * state that the store doesn't.
  */
 
 import { API, apiFetch } from "./local-api-auth";

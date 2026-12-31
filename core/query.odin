@@ -785,7 +785,7 @@ query_result :: proc(states: map[string]^Object_State, body: json.Value, now_ms:
 
 // Each cached object owns a region; no dispatch-arena reference survives.
 //
-// A region holds ONLY the object's typed state, as the checkpoint snapshot
+// A region holds ONLY the object's typed state, as a snapshot
 // encoding plus what decoding it allocates: every string borrows the one
 // buffer. Measured on a real vault (1,548 objects, 8.19 MB of state JSON):
 // keeping the parsed JSON tree the typed state borrowed from cost 112 MB of

@@ -203,7 +203,7 @@ export async function appendMarkdown(objectId: string, markdown: string, parentI
 	return added;
 }
 
-/** glon layout styles a table's two lists use (core/dag.odin). */
+/** glon layout styles a table's two lists use (core/state.odin). */
 const LAYOUT_TABLE_ROWS = 4;
 const LAYOUT_TABLE_COLUMNS = 5;
 

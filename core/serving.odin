@@ -3,7 +3,7 @@ package core
 // Per-object serving: which machine does the agent work for an object -
 // answers its discussion, mints its agent, fires its occurrences.
 //
-// Responsibility is a pure function of DAG state that every machine
+// Responsibility is a pure function of stored state that every machine
 // evaluates identically, so there is no lease, heartbeat, or coordinator.
 // It never writes: work moves by editing its inputs, each an ordinary commit.
 //

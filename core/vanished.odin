@@ -108,9 +108,6 @@ sync_dispatch :: proc(payload: json.Value) -> (json.Value, string) {
 			}
 		}
 		return json.Array(items), ""
-	// What a device still holds from before records (bases.odin).
-	case "classify", "rebase":
-		return base_dispatch(payload)
 	}
 	return nil, "unknown sync action"
 }

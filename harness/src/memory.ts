@@ -3,7 +3,7 @@
  * Two owner-scoped object types:
  *   pinned_fact  {owner, key, value, confidence, sourcedFromBlockId}
  *                one row per (owner,key); upsert mutates in place so the
- *                DAG keeps the value history.
+ *                store keeps the newest value.
  *   milestone    {owner, title, narrative, topics[], supersedes[], status,
  *                confidence, startedAt, endedAt}
  *                upsert auto-marks superseded priors.

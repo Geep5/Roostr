@@ -2,9 +2,9 @@
 
 A local-first workspace where every object has its own agent.
 
-Notes, tasks, people, projects: each is an object in a content-addressed
-protobuf Change-DAG, each object carries a mailbox, and any of them can
-be served by an agent. You talk to a thing where it lives — one object,
+Notes, tasks, people, projects: each is an object, kept as its current
+state with a time on every part, each object carries a mailbox, and any of
+them can be served by an agent. You talk to a thing where it lives — one object,
 or several gathered into a group exchange — and the answer lands in that
 object's own history. Agents run on machines you pair explicitly and ask a paired human before
 they install or change anything on a machine. Service logins are
@@ -12,7 +12,7 @@ Credential objects: an agent uses the ones listed on it, and sees page
 text, never the secret.
 
 The substrate is **glon**, built on Odin + Rust: a native backend
-serving the Change-DAG, with the object editor / queries / channels /
+serving the objects, with the object editor / queries / channels /
 discussions app (desktop, phone and browser) as a pure client. Your Nostr key is your identity, sync
 rides relays. Native and browser builds run the same Odin domain engine —
 the browser gets it as WebAssembly, so the web view works offline with a
@@ -40,7 +40,6 @@ bun run pair                       # a fresh one-use pairing code, shown in the 
 ./glon-odin list             # object summaries
 ./glon-odin dump <objectId>  # computed state as JSON (parity testing)
 ./glon-odin journal          # edits not sent yet
-./glon-odin records-check [objectId]  # dry run of upgrading a data folder from before records (docs/state-objects.md)
 cd harness && bun run sync         # relays <-> store (recordsync.ts)
 cd harness && bun run serve        # optional: agents and machine integrations
 
@@ -85,8 +84,8 @@ Tagged releases carry the same fingerprint in their notes.
 ## Layout
 
 ```
-core/          shared Odin protobuf codec, records and packs, query, mutation planning,
-               serving, and the replay that upgrades a store from before records
+core/          shared Odin protobuf codec, records and packs, query, mutation planning
+               and serving
 abi/           bounded byte/JSON request ABI shared by every host build
 wasm/          browser entry (js_wasm32) for the abi
 native/        static-library entry (core_init): the app's roostr-engine crate builds and
@@ -147,7 +146,7 @@ an agent to answer, configures one through properties. This is the contract.
 
 ### The object model
 
-Everything is an object in a content-addressed Change-DAG, space-scoped.
+Everything is an object, space-scoped.
 Types: `note`, `task`, `person`, `agent`, `skill`, `capability`, `credential`,
 `machine`, `system_prompt`, `channel` (a space). Objects carry typed
 **properties**; the same properties you set in the UI are the ones you set
@@ -444,15 +443,13 @@ other space gets them, and copies there that nobody edited are removed.
   (through the native binding; `web.rs` loads the site's `engine.wasm` in a browser).
 - `odin test core`, `odin test query_tests`, and `odin test src` exercise domain
   and local authorization contracts. The replica's tests
-  (`RoostrWebsite/app/crates/roostr-replica/tests/`) cover its store, sync and
-  upgrade; `roostr-engine/tests/abi.rs` covers ABI lifetime.
+  (`RoostrWebsite/app/crates/roostr-replica/tests/`) cover its store and
+  sync; `roostr-engine/tests/abi.rs` covers ABI lifetime.
 
 ## Known deviations
 
-- Replay serializes each block id once: trees with repeated child refs (legacy
-  imports, diamonds) no longer emit the block per reference — chained duplicates
-  used to expand 2^N and wedge boot. The website TS engine and the shared
-  `core/replay_fixtures.json` corpus must be updated together when they resync.
+- A tree is written with each block once, also when a block is listed as a child
+  more than once (`core/replay_fixtures.json`).
 - Native/browser date quickOption windows use the same UTC boundaries.
 - SSE observes writes through the daemon. Do not run the legacy TypeScript
   bootstrap against a production data root; it recreates obsolete code objects.
@@ -475,9 +472,8 @@ the first configured relay:
   after it;
 - nothing goes out before a stream was caught up once.
 
-The format, the routes and the upgrade of a data folder from before records
-(at the first start, its old files untouched) are in
-[`docs/state-objects.md`](docs/state-objects.md).
+The format and the routes are in [`docs/state-objects.md`](docs/state-objects.md),
+and what to do with a data folder from before December 2026.
 
 Permanent deletion uses the synced `__vanished__` ledger plus a kind-1082
 announcement in the object's stream, not manual file removal.

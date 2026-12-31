@@ -19,7 +19,7 @@ Vault :: struct {
 
 /** Replay every change in the vault, grouped by object: a single mutation
  *  touches several objects (a `create` also seeds its type), and
- *  `compute_state` is per-object by design. */
+ *  `applied` is per-object by design. */
 @(private = "file")
 replay :: proc(v: ^Vault) -> bool {
 	v.states = make(map[string]^Object_State, context.temp_allocator)
@@ -31,7 +31,7 @@ replay :: proc(v: ^Vault) -> bool {
 		grouped[change.object_id] = list
 	}
 	for object_id, list in grouped {
-		state, ok := compute_state(list[:], context.temp_allocator)
+		state, ok := applied(list[:], context.temp_allocator)
 		if !ok do return false
 		ptr := new(Object_State, context.temp_allocator)
 		ptr^ = state

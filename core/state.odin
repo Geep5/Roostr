@@ -1,11 +1,8 @@
 package core
 
-// Object state, and the replay of changes onto it: a commit replays its one
-// change on the record's view (record_patch.odin); the upgrade replays an
-// older store's whole history (bases.odin). Kahn toposort (lexicographic hex tie-break, matching the
-// TS engine byte-for-byte in ordering semantics), Anytype-style block
-// tree ops with deterministic layout ids, normalize pass, and state
-// computation. Port of glon/src/dag/{dag,blocks}.ts.
+// Object state, and changes applied to it: a commit applies its one change to
+// the record's view (record_patch.odin). Anytype-style block tree ops with
+// deterministic layout ids, and the normalize pass.
 
 import "core:slice"
 import "core:strings"
@@ -94,265 +91,6 @@ hex_bytes :: proc(text: string) -> ([]byte, bool) {
 
 hex_id :: proc(id: []byte, allocator := context.allocator) -> string {
 	return string(hex.encode(id, allocator))
-}
-
-// ── Topological sort ─────────────────────────────────────────────────
-
-// Kahn with lexicographic hex tie-break. With `after`, `changes` is the tail
-// beyond a checkpoint and the sort continues the full-history Kahn run:
-// a tail change all of whose parents are covered was queued when its LAST
-// covered parent was processed (its index in `covered_ids`, which is stored
-// in replay order), so buckets by that step, each bucket sorted, reproduce
-// the queue the full run had when the covered prefix was exhausted.
-topo_sort :: proc(changes: []Change, allocator := context.allocator, after: ^Checkpoint = nil) -> [dynamic]^Change {
-	by_hex := make(map[string]^Change, allocator = allocator)
-	in_degree := make(map[string]int, allocator = allocator)
-	children := make(map[string][dynamic]string, allocator = allocator)
-	defer delete(by_hex)
-	defer delete(in_degree)
-	defer {
-		for _, v in children do delete(v)
-		delete(children)
-	}
-
-	hexes := make([]string, len(changes), allocator)
-	for &c, i in changes {
-		hexes[i] = hex_id(c.id, allocator)
-		by_hex[hexes[i]] = &c
-		in_degree[hexes[i]] = 0
-	}
-	for &c, i in changes {
-		deg := 0
-		for p in c.parent_ids {
-			phex := hex_id(p, allocator)
-			if phex in by_hex {
-				deg += 1
-				list, ok := &children[phex]
-				if !ok {
-					children[phex] = make([dynamic]string, allocator)
-					list = &children[phex]
-				}
-				append(list, hexes[i])
-			}
-		}
-		in_degree[hexes[i]] = deg
-	}
-
-	queue := make([dynamic]string, allocator)
-	defer delete(queue)
-	if after == nil {
-		for h, deg in in_degree {
-			if deg == 0 do append(&queue, h)
-		}
-		slice.sort(queue[:])
-	} else {
-		covered_index := make(map[string]int, allocator = context.temp_allocator)
-		defer delete(covered_index)
-		for id, i in after.covered_ids do covered_index[string(id)] = i
-		// release step per free tail change: -1 = genuine root, else the
-		// index of its last covered parent.
-		buckets := make(map[int][dynamic]string, allocator = context.temp_allocator)
-		defer {
-			for _, v in buckets do delete(v)
-			delete(buckets)
-		}
-		for &c, i in changes {
-			if in_degree[hexes[i]] != 0 do continue
-			release := -1
-			for p in c.parent_ids do if idx, ok := covered_index[string(p)]; ok && idx > release do release = idx
-			list, ok := &buckets[release]
-			if !ok {
-				buckets[release] = make([dynamic]string, context.temp_allocator)
-				list = &buckets[release]
-			}
-			append(list, hexes[i])
-		}
-		steps := make([dynamic]int, context.temp_allocator)
-		defer delete(steps)
-		for step in buckets do append(&steps, step)
-		slice.sort(steps[:])
-		for step in steps {
-			bucket := buckets[step]
-			slice.sort(bucket[:])
-			append(&queue, ..bucket[:])
-		}
-	}
-
-	result := make([dynamic]^Change, allocator)
-	for len(queue) > 0 {
-		h := queue[0]
-		ordered_remove(&queue, 0)
-		append(&result, by_hex[h])
-		deps, ok := children[h]
-		if !ok do continue
-		freed := make([dynamic]string, context.temp_allocator)
-		for child in deps {
-			d := in_degree[child] - 1
-			in_degree[child] = d
-			if d == 0 do append(&freed, child)
-		}
-		slice.sort(freed[:])
-		for f in freed do append(&queue, f)
-	}
-	return result
-}
-
-find_heads :: proc(changes: []Change, allocator := context.allocator) -> [dynamic]string {
-	referenced := make(map[string]bool, allocator = context.temp_allocator)
-	for c in changes {
-		for p in c.parent_ids do referenced[hex_id(p, context.temp_allocator)] = true
-	}
-	heads := make([dynamic]string, allocator)
-	for c in changes {
-		h := hex_id(c.id, allocator)
-		if !referenced[h] do append(&heads, h)
-	}
-	slice.sort(heads[:])
-	return heads
-}
-
-// ── Checkpoints ──────────────────────────────────────────────────────
-//
-// A checkpoint is a replay cache, never the history: it names every change
-// it folded in (covered_ids, in replay order) so a peer can tell "already
-// applied" from "concurrent, replay me" and continue the Kahn run where the
-// publisher's stopped (topo_sort `after`). The original changes stay
-// canonical; every replica keeps them and reconciles them in full.
-//
-// Kahn order is not stable under extension: a concurrent change arriving
-// later with a smaller id sorts BEFORE already-covered changes in a full
-// replay. A full-history peer detects that (checkpoint_is_prefix) and replays
-// from genesis. A peer still missing covered originals may only continue
-// from the checkpoint when the tail provably queues after the whole covered
-// prefix (checkpoint_tail_continues); otherwise it shows the checkpoint
-// state alone until the originals arrive.
-
-/** Changes not folded into the checkpoint; input order preserved. */
-checkpoint_tail :: proc(changes: []Change, cp: ^Checkpoint, allocator := context.allocator) -> []Change {
-	covered := make(map[string]bool, allocator = context.temp_allocator)
-	defer delete(covered)
-	for id in cp.covered_ids do covered[string(id)] = true
-	tail := make([dynamic]Change, 0, len(changes), allocator)
-	for c in changes do if string(c.id) not_in covered do append(&tail, c)
-	return tail[:]
-}
-
-/** True when the checkpoint's covered ids are exactly the first entries of the full replay order. */
-checkpoint_is_prefix :: proc(changes: []Change, cp: ^Checkpoint) -> bool {
-	if len(cp.covered_ids) > len(changes) do return false
-	sorted := topo_sort(changes, context.temp_allocator)
-	defer delete(sorted)
-	if len(sorted) != len(changes) do return false
-	for id, i in cp.covered_ids do if string(sorted[i].id) != string(id) do return false
-	return true
-}
-
-/**
- * Pick how a stored checkpoint takes part in an object's replay:
- *   - every covered change present and the checkpoint is a prefix of the
- *     full Kahn order → seed from it (same answer, shorter replay);
- *   - every covered change present but the order diverged (a concurrent
- *     change with a smaller id arrived after the checkpoint) → nil: replay
- *     from genesis;
- *   - covered changes missing, but the held changes form a closed history
- *     the checkpoint neither prefixes nor continues → nil: that is another
- *     branch (or a forgery); what this replica holds is real history;
- *   - covered changes missing otherwise → the checkpoint stands in for them
- *     until they arrive; compute_state decides whether the tail may extend it.
- * Every host replays through compute_state, so the rule has one definition.
- */
-checkpoint_for_replay :: proc(changes: []Change, cp: ^Checkpoint) -> ^Checkpoint {
-	if cp == nil do return nil
-	if checkpoint_covers_all(changes, cp) do return checkpoint_is_prefix(changes, cp) ? cp : nil
-	if dag_closed(changes) && !checkpoint_tail_continues(checkpoint_tail(changes, cp, context.temp_allocator), cp) do return nil
-	return cp
-}
-
-/** True when every covered id is among `changes`. */
-checkpoint_covers_all :: proc(changes: []Change, cp: ^Checkpoint) -> bool {
-	present := make(map[string]bool, allocator = context.temp_allocator)
-	defer delete(present)
-	for c in changes do present[string(c.id)] = true
-	for id in cp.covered_ids do if string(id) not_in present do return false
-	return true
-}
-
-/**
- * True when replaying `tail` after the checkpoint provably reproduces the
- * order a full replay would use, without the covered originals at hand.
- *
- * topo_sort is Kahn with a FIFO queue whose newly freed batch is sorted: a
- * change enters the queue when its LAST parent is processed, behind
- * everything already queued and sorted among the batch freed at that step.
- * Inserting a tail root therefore never reorders covered changes among
- * themselves; the one hazard is a covered change freed at the same step with
- * the larger id, which the full run would place after the root while the
- * checkpoint folded it in. Without the covered originals' parents that step's
- * batch is unknowable, so the root's last covered parent must be a checkpoint
- * head: nothing covered was freed by processing it. A parent that is neither
- * covered nor in the tail is unknown history: not continuable.
- */
-checkpoint_tail_continues :: proc(tail: []Change, cp: ^Checkpoint) -> bool {
-	covered_index := make(map[string]int, allocator = context.temp_allocator)
-	defer delete(covered_index)
-	for id, i in cp.covered_ids do covered_index[string(id)] = i
-	in_tail := make(map[string]bool, allocator = context.temp_allocator)
-	defer delete(in_tail)
-	for c in tail do in_tail[string(c.id)] = true
-	for c in tail {
-		release := -1
-		root := true
-		for p in c.parent_ids {
-			if in_tail[string(p)] {
-				root = false
-				continue
-			}
-			idx, covered := covered_index[string(p)]
-			if !covered do return false
-			if idx > release do release = idx
-		}
-		if !root do continue
-		if release < 0 do return len(cp.covered_ids) == 0
-		last := cp.covered_ids[release]
-		is_head := false
-		for h in cp.head_ids do if string(h) == string(last) {
-			is_head = true
-			break
-		}
-		if !is_head do return false
-	}
-	return true
-}
-
-/** True when every parent of every change is itself among `changes`. */
-dag_closed :: proc(changes: []Change) -> bool {
-	present := make(map[string]bool, allocator = context.temp_allocator)
-	defer delete(present)
-	for c in changes do present[string(c.id)] = true
-	for c in changes {
-		for p in c.parent_ids do if string(p) not_in present do return false
-	}
-	return true
-}
-
-/** Tail heads plus checkpoint heads no tail change has built on; sorted hex. */
-checkpoint_heads :: proc(tail: []Change, cp: ^Checkpoint, allocator := context.allocator) -> [dynamic]string {
-	referenced := make(map[string]bool, allocator = context.temp_allocator)
-	defer delete(referenced)
-	for c in tail {
-		for p in c.parent_ids do referenced[hex_id(p, context.temp_allocator)] = true
-	}
-	heads := make([dynamic]string, allocator)
-	for c in tail {
-		h := hex_id(c.id, allocator)
-		if !referenced[h] do append(&heads, h)
-	}
-	for id in cp.head_ids {
-		h := hex_id(id, allocator)
-		if !referenced[h] && !slice.contains(heads[:], h) do append(&heads, h)
-	}
-	slice.sort(heads[:])
-	return heads
 }
 
 // ── Block tree ───────────────────────────────────────────────────────
@@ -792,78 +530,20 @@ normalize :: proc(t: ^Block_Tree, before_counts: map[string]int) {
 
 // ── State computation ────────────────────────────────────────────────
 
-// Replays `changes` from genesis, or - given a checkpoint - replays only the
-// tail (changes not in `covered_ids`) on top of the checkpoint's state. A
-// full-history peer and a checkpoint-only peer reach the same state and the
-// same heads from the same checkpoint; replay_test.odin pins that. A
-// full-history peer whose Kahn order diverged from the checkpoint's ignores
-// it (checkpoint_for_replay); a peer missing covered originals applies the
-// tail only when checkpoint_tail_continues proves the order, so the state
-// never depends on download order.
-compute_state :: proc(changes: []Change, allocator := context.allocator, checkpoint: ^Checkpoint = nil, hook: ^Replay_Hook = nil) -> (Object_State, bool) {
-	state: Object_State
-	checkpoint := checkpoint_for_replay(changes, checkpoint)
-	if len(changes) == 0 && checkpoint == nil do return state, false
-	state.fields = make([dynamic]Value_Entry, allocator)
-
-	tail := changes
-	if checkpoint != nil {
-		state.id = checkpoint.object_id
-		tail = checkpoint_tail(changes, checkpoint, context.temp_allocator)
-		// With every covered original present checkpoint_for_replay already
-		// proved the prefix; only a peer still missing them needs the gate.
-		if !checkpoint_covers_all(changes, checkpoint) && !checkpoint_tail_continues(tail, checkpoint) do tail = nil
-		state.heads = checkpoint_heads(tail, checkpoint, allocator)
-	} else {
-		state.id = changes[0].object_id
-		state.heads = find_heads(changes, allocator)
-	}
-
-	sorted := topo_sort(tail, context.temp_allocator, checkpoint)
-	defer delete(sorted)
-	if len(sorted) != len(tail) do return state, false
-
-	seed: ^Snapshot
-	start_idx := 0
-	max_ts: i64 = 0
-	if checkpoint != nil {
-		seed = &checkpoint.state
-		max_ts = checkpoint.state.updated_at
-	} else {
-		// Legacy in-DAG snapshot (Change.snapshot): most recent by timestamp
-		// skips the replay prefix. Nothing produces these; fixtures pin them.
-		snapshot_idx := -1
-		snapshot_ts: i64 = -1
-		for c, i in sorted {
-			if c.has_snapshot && c.timestamp > snapshot_ts {
-				snapshot_idx = i
-				snapshot_ts = c.timestamp
-			}
-		}
-		if snapshot_idx >= 0 {
-			seed = &sorted[snapshot_idx].snapshot
-			start_idx = snapshot_idx + 1
-		}
-	}
-	if !replay_apply(&state, seed, sorted[start_idx:], max_ts, allocator, hook) do return state, false
-	return state, true
-}
-
 /**
- * Observer of a replay, for callers that need to know who wrote what
- * (record conversion, docs/state-objects.md "Upgrading an older store"). `on_change` runs
- * once before the first change with `change` nil (the tree holds the seed),
- * then after each change has been applied and normalized. `seed_ms` is the
- * replay's starting updated_at (a checkpoint's; 0 for a legacy snapshot).
+ * Observer of a replay, for callers that need to know what was written
+ * (record_patch.odin). `on_change` runs once before the first change with
+ * `change` nil (the tree holds the seed), then after each change has been
+ * applied and normalized.
  */
 Replay_Hook :: struct {
 	data:      rawptr,
-	on_change: proc(data: rawptr, change: ^Change, seed: ^Snapshot, seed_ms: i64, t: ^Block_Tree),
+	on_change: proc(data: rawptr, change: ^Change, t: ^Block_Tree),
 }
 
 /**
- * Apply `sorted` (already in Kahn order) on top of `seed` (nil = empty
- * object). `state` arrives with id and heads set; fields, blocks, type and
+ * Apply `sorted`, in that order, on top of `seed` (nil = empty object).
+ * `state` arrives with id and heads set; fields, blocks, type and
  * timestamps are filled here. False when a block op makes the tree cyclic.
  */
 replay_apply :: proc(state: ^Object_State, seed: ^Snapshot, sorted: []^Change, max_ts_in: i64, allocator := context.allocator, hook: ^Replay_Hook = nil) -> bool {
@@ -893,7 +573,7 @@ replay_apply :: proc(state: ^Object_State, seed: ^Snapshot, sorted: []^Change, m
 		append(&t.storage, b)
 		append(&t.root_ids, b.id)
 	}
-	if hook != nil do hook.on_change(hook.data, nil, seed, max_ts_in, &t)
+	if hook != nil do hook.on_change(hook.data, nil, &t)
 
 	for change in sorted {
 		if change.timestamp > max_ts do max_ts = change.timestamp
@@ -944,7 +624,7 @@ replay_apply :: proc(state: ^Object_State, seed: ^Snapshot, sorted: []^Change, m
 		}
 
 		if touched do normalize(&t, row_counts)
-		if hook != nil do hook.on_change(hook.data, change, seed, max_ts_in, &t)
+		if hook != nil do hook.on_change(hook.data, change, &t)
 	}
 
 	state.blocks = tree_serialize(&t, allocator)

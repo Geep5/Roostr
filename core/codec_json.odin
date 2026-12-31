@@ -335,19 +335,3 @@ bytes_from_base64 :: proc(s: string, allocator := context.allocator) -> ([]byte,
 	decoded, err := base64.decode(s, allocator = allocator)
 	return decoded, err == nil
 }
-
-/** `checkpoint: base64` → decoded Checkpoint, or nil when absent/null. */
-optional_checkpoint :: proc(payload: json.Value) -> (^Checkpoint, string) {
-	value, present := json_field(payload, "checkpoint")
-	if !present || value == nil do return nil, ""
-	if _, is_null := value.(json.Null); is_null do return nil, ""
-	text, is_string := value.(json.String)
-	if !is_string do return nil, "checkpoint must be base64 text"
-	bytes, ok := bytes_from_base64(string(text))
-	if !ok do return nil, "invalid base64 checkpoint"
-	cp, cok := decode_checkpoint(bytes)
-	if !cok do return nil, "invalid protobuf checkpoint"
-	out := new(Checkpoint)
-	out^ = cp
-	return out, ""
-}

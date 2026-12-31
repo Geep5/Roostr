@@ -1,5 +1,5 @@
 {
- "conversion": [
+ "changes": [
   {
    "changes": [
     {
@@ -15,16 +15,12 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "discussion",
            "data": "",
-           "meta": {
-
-           }
+           "meta": {}
           }
          },
          "id": "__discussion__"
@@ -34,16 +30,12 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "discussion",
            "data": "CgxfX3RocmVhZF9fbTEQAhoEUGxhbiIMYWdlbnQtd3JpdGVyIgxhZ2VudC1lZGl0b3IiB2FnZW50LWEo6AcyBWFsaWNleAc=",
-           "meta": {
-
-           }
+           "meta": {}
           }
          },
          "id": "__thread__m1"
@@ -51,9 +43,7 @@
        }
       }
      ],
-     "parentIds": [
-
-     ],
+     "parentIds": [],
      "timestamp": 1000
     },
     {
@@ -64,9 +54,7 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "chat",
@@ -101,9 +89,7 @@
          "custom": {
           "contentType": "discussion",
           "data": "CgxfX3RocmVhZF9fbTEQAhoHUGxhbiB2MiIMYWdlbnQtd3JpdGVyIgxhZ2VudC1lZGl0b3IiB2FnZW50LWEo6AcyBWFsaWNleAc=",
-          "meta": {
-
-          }
+          "meta": {}
          }
         }
        }
@@ -115,136 +101,6 @@
      "timestamp": 1200
     }
    ],
-   "devices": {
-    "alice": 1,
-    "bob": 2
-   },
-   "expected": {
-    "canonical": "0a11636f6e762d7061727469636970616e747312170a04747970651207088080a01f100122060a047461736b1a160a0764656c657465641207088080a01f100122022000222f0a207061727469636970616e743a5f5f7468726561645f5f6d313a6167656e742d611207088080c02510022202100222340a257061727469636970616e743a5f5f7468726561645f5f6d313a6167656e742d656469746f721207088080c02510022202100122340a257061727469636970616e743a5f5f7468726561645f5f6d313a6167656e742d7772697465721207088080c0251002220210002a2e0a0e5f5f64697363757373696f6e5f5f1207088080a01f10012a131201561a0e120c0a0a64697363757373696f6e2a530a0c5f5f7468726561645f5f6d311207088080c02510022a3a12016c1a3512330a0a64697363757373696f6e12250a0c5f5f7468726561645f5f6d3110021a07506c616e20763228e8073205616c696365780732510a026d311207088080b022100232420a0c5f5f7468726561645f5f6d311201561a2f122d0a04636861741a0d0a06617574686f721203626f621a0a0a0474657874120268691a0a0a02747312043131303038e807",
-    "hash": "108ba00cdfd41ffbda4e337454c5b134439e6c4a94353a329490a979675d1dee",
-    "record": {
-     "blocks": [
-      {
-       "block": {
-        "content": {
-         "custom": {
-          "contentType": "discussion",
-          "data": "",
-          "meta": {
-
-          }
-         }
-        },
-        "parent": "",
-        "position": "V"
-       },
-       "key": "__discussion__",
-       "stamp": {
-        "device": 1,
-        "time": 65536000
-       }
-      },
-      {
-       "block": {
-        "content": {
-         "custom": {
-          "contentType": "discussion",
-          "data": "CgxfX3RocmVhZF9fbTEQAhoHUGxhbiB2MijoBzIFYWxpY2V4Bw==",
-          "meta": {
-
-          }
-         }
-        },
-        "parent": "",
-        "position": "l"
-       },
-       "key": "__thread__m1",
-       "stamp": {
-        "device": 2,
-        "time": 78643200
-       }
-      }
-     ],
-     "createdAt": 1000,
-     "deleted": {
-      "key": "deleted",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "boolValue": false
-      }
-     },
-     "fields": [
-      {
-       "key": "participant:__thread__m1:agent-a",
-       "stamp": {
-        "device": 2,
-        "time": 78643200
-       },
-       "value": {
-        "intValue": 2
-       }
-      },
-      {
-       "key": "participant:__thread__m1:agent-editor",
-       "stamp": {
-        "device": 2,
-        "time": 78643200
-       },
-       "value": {
-        "intValue": 1
-       }
-      },
-      {
-       "key": "participant:__thread__m1:agent-writer",
-       "stamp": {
-        "device": 2,
-        "time": 78643200
-       },
-       "value": {
-        "intValue": 0
-       }
-      }
-     ],
-     "messages": [
-      {
-       "key": "m1",
-       "message": {
-        "content": {
-         "custom": {
-          "contentType": "chat",
-          "data": "",
-          "meta": {
-           "author": "bob",
-           "text": "hi",
-           "ts": "1100"
-          }
-         }
-        },
-        "parent": "__thread__m1",
-        "position": "V"
-       },
-       "stamp": {
-        "device": 2,
-        "time": 72089600
-       }
-      }
-     ],
-     "objectId": "conv-participants",
-     "type": {
-      "key": "type",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "stringValue": "task"
-      }
-     }
-    }
-   },
    "name": "participants split into entries stamped as their discussion; unknown fields kept"
   },
   {
@@ -262,16 +118,12 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "discussion",
            "data": "CgxfX3RocmVhZF9fbTEQAhoDRHVwIgFhIgFiIgFhKOgHMgVhbGljZQ==",
-           "meta": {
-
-           }
+           "meta": {}
           }
          },
          "id": "__thread__m1"
@@ -279,72 +131,10 @@
        }
       }
      ],
-     "parentIds": [
-
-     ],
+     "parentIds": [],
      "timestamp": 1000
     }
    ],
-   "devices": {
-    "alice": 1,
-    "bob": 2
-   },
-   "expected": {
-    "canonical": "0a11636f6e762d7061727469636970616e747312170a04747970651207088080a01f100122060a047461736b1a160a0764656c657465641207088080a01f1001220220002a560a0c5f5f7468726561645f5f6d311207088080a01f10012a3d1201561a3812360a0a64697363757373696f6e12280a0c5f5f7468726561645f5f6d3110021a0344757022016122016222016128e8073205616c69636538e807",
-    "hash": "850bdc35cd6d3f54f3e672c21c536cb5157fbf7539ac3ea269aed02433f883e8",
-    "record": {
-     "blocks": [
-      {
-       "block": {
-        "content": {
-         "custom": {
-          "contentType": "discussion",
-          "data": "CgxfX3RocmVhZF9fbTEQAhoDRHVwIgFhIgFiIgFhKOgHMgVhbGljZQ==",
-          "meta": {
-
-          }
-         }
-        },
-        "parent": "",
-        "position": "V"
-       },
-       "key": "__thread__m1",
-       "stamp": {
-        "device": 1,
-        "time": 65536000
-       }
-      }
-     ],
-     "createdAt": 1000,
-     "deleted": {
-      "key": "deleted",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "boolValue": false
-      }
-     },
-     "fields": [
-
-     ],
-     "messages": [
-
-     ],
-     "objectId": "conv-participants",
-     "type": {
-      "key": "type",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "stringValue": "task"
-      }
-     }
-    }
-   },
    "name": "a participant listed twice stays in the discussion"
   },
   {
@@ -362,16 +152,12 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "discussion",
            "data": "GgxPdXQgb2Ygb3JkZXIKDF9fdGhyZWFkX19tMSIBYSIBYg==",
-           "meta": {
-
-           }
+           "meta": {}
           }
          },
          "id": "__thread__m1"
@@ -379,72 +165,10 @@
        }
       }
      ],
-     "parentIds": [
-
-     ],
+     "parentIds": [],
      "timestamp": 1000
     }
    ],
-   "devices": {
-    "alice": 1,
-    "bob": 2
-   },
-   "expected": {
-    "canonical": "0a11636f6e762d7061727469636970616e747312170a04747970651207088080a01f100122060a047461736b1a160a0764656c657465641207088080a01f1001220220002a500a0c5f5f7468726561645f5f6d311207088080a01f10012a371201561a3212300a0a64697363757373696f6e12221a0c4f7574206f66206f726465720a0c5f5f7468726561645f5f6d3122016122016238e807",
-    "hash": "8a45ab736080bb25778ac8ef22cc42bfd8c1878125b67233df5f750fcbc0dc6e",
-    "record": {
-     "blocks": [
-      {
-       "block": {
-        "content": {
-         "custom": {
-          "contentType": "discussion",
-          "data": "GgxPdXQgb2Ygb3JkZXIKDF9fdGhyZWFkX19tMSIBYSIBYg==",
-          "meta": {
-
-          }
-         }
-        },
-        "parent": "",
-        "position": "V"
-       },
-       "key": "__thread__m1",
-       "stamp": {
-        "device": 1,
-        "time": 65536000
-       }
-      }
-     ],
-     "createdAt": 1000,
-     "deleted": {
-      "key": "deleted",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "boolValue": false
-      }
-     },
-     "fields": [
-
-     ],
-     "messages": [
-
-     ],
-     "objectId": "conv-participants",
-     "type": {
-      "key": "type",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "stringValue": "task"
-      }
-     }
-    }
-   },
    "name": "non-canonical conversation bytes stay whole"
   },
   {
@@ -462,16 +186,12 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "discussion",
            "data": "CgxfX3RocmVhZF9fbTF4ASIBYQ==",
-           "meta": {
-
-           }
+           "meta": {}
           }
          },
          "id": "__thread__m1"
@@ -479,72 +199,10 @@
        }
       }
      ],
-     "parentIds": [
-
-     ],
+     "parentIds": [],
      "timestamp": 1000
     }
    ],
-   "devices": {
-    "alice": 1,
-    "bob": 2
-   },
-   "expected": {
-    "canonical": "0a11636f6e762d7061727469636970616e747312170a04747970651207088080a01f100122060a047461736b1a160a0764656c657465641207088080a01f1001220220002a410a0c5f5f7468726561645f5f6d311207088080a01f10012a281201561a2312210a0a64697363757373696f6e12130a0c5f5f7468726561645f5f6d31780122016138e807",
-    "hash": "01fcc5eb774f131be5ab60fe336e509484faf9d43ff9c991e9a112fbc39d3686",
-    "record": {
-     "blocks": [
-      {
-       "block": {
-        "content": {
-         "custom": {
-          "contentType": "discussion",
-          "data": "CgxfX3RocmVhZF9fbTF4ASIBYQ==",
-          "meta": {
-
-          }
-         }
-        },
-        "parent": "",
-        "position": "V"
-       },
-       "key": "__thread__m1",
-       "stamp": {
-        "device": 1,
-        "time": 65536000
-       }
-      }
-     ],
-     "createdAt": 1000,
-     "deleted": {
-      "key": "deleted",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "boolValue": false
-      }
-     },
-     "fields": [
-
-     ],
-     "messages": [
-
-     ],
-     "objectId": "conv-participants",
-     "type": {
-      "key": "type",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "stringValue": "task"
-      }
-     }
-    }
-   },
    "name": "an unknown field before known ones is non-canonical and stays whole"
   },
   {
@@ -562,16 +220,12 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "discussion",
            "data": "CgxfX3RocmVhZF9fbTEQAhoFRW1wdHko6AcyBWFsaWNl",
-           "meta": {
-
-           }
+           "meta": {}
           }
          },
          "id": "__thread__m1"
@@ -579,72 +233,10 @@
        }
       }
      ],
-     "parentIds": [
-
-     ],
+     "parentIds": [],
      "timestamp": 1000
     }
    ],
-   "devices": {
-    "alice": 1,
-    "bob": 2
-   },
-   "expected": {
-    "canonical": "0a11636f6e762d7061727469636970616e747312170a04747970651207088080a01f100122060a047461736b1a160a0764656c657465641207088080a01f1001220220002a4f0a0c5f5f7468726561645f5f6d311207088080a01f10012a361201561a31122f0a0a64697363757373696f6e12210a0c5f5f7468726561645f5f6d3110021a05456d70747928e8073205616c69636538e807",
-    "hash": "b69f638b25d3711d32ffd9e814c67b418a03a01be303d917656fee426259e8b9",
-    "record": {
-     "blocks": [
-      {
-       "block": {
-        "content": {
-         "custom": {
-          "contentType": "discussion",
-          "data": "CgxfX3RocmVhZF9fbTEQAhoFRW1wdHko6AcyBWFsaWNl",
-          "meta": {
-
-          }
-         }
-        },
-        "parent": "",
-        "position": "V"
-       },
-       "key": "__thread__m1",
-       "stamp": {
-        "device": 1,
-        "time": 65536000
-       }
-      }
-     ],
-     "createdAt": 1000,
-     "deleted": {
-      "key": "deleted",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "boolValue": false
-      }
-     },
-     "fields": [
-
-     ],
-     "messages": [
-
-     ],
-     "objectId": "conv-participants",
-     "type": {
-      "key": "type",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "stringValue": "task"
-      }
-     }
-    }
-   },
    "name": "zero participants: content unchanged, no entries"
   },
   {
@@ -662,16 +254,12 @@
       {
        "blockAdd": {
         "block": {
-         "childrenIds": [
-
-         ],
+         "childrenIds": [],
          "content": {
           "custom": {
            "contentType": "discussion",
            "data": "CgxfX3RocmVhZF9fbTEQAhoER29uZSIBYSjoBzIFYWxpY2U=",
-           "meta": {
-
-           }
+           "meta": {}
           }
          },
          "id": "__thread__m1"
@@ -679,9 +267,7 @@
        }
       }
      ],
-     "parentIds": [
-
-     ],
+     "parentIds": [],
      "timestamp": 1000
     },
     {
@@ -701,57 +287,6 @@
      "timestamp": 1300
     }
    ],
-   "devices": {
-    "alice": 1,
-    "bob": 2
-   },
-   "expected": {
-    "canonical": "0a11636f6e762d7061727469636970616e747312170a04747970651207088080a01f100122060a047461736b1a160a0764656c657465641207088080a01f1001220220002a1b0a0c5f5f7468726561645f5f6d311207088080d028100218012a0038e807",
-    "hash": "d7b17d3bf37decb3c94eda274362a7b8ed3f0ad690dbdebf870193eef6b560a0",
-    "record": {
-     "blocks": [
-      {
-       "block": {
-
-       },
-       "gone": true,
-       "key": "__thread__m1",
-       "stamp": {
-        "device": 2,
-        "time": 85196800
-       }
-      }
-     ],
-     "createdAt": 1000,
-     "deleted": {
-      "key": "deleted",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "boolValue": false
-      }
-     },
-     "fields": [
-
-     ],
-     "messages": [
-
-     ],
-     "objectId": "conv-participants",
-     "type": {
-      "key": "type",
-      "stamp": {
-       "device": 1,
-       "time": 65536000
-      },
-      "value": {
-       "stringValue": "task"
-      }
-     }
-    }
-   },
    "name": "a removed discussion leaves no participant entries"
   }
  ],
@@ -760,16 +295,12 @@
    "expected": {
     "blocks": [
      {
-      "childrenIds": [
-
-      ],
+      "childrenIds": [],
       "content": {
        "custom": {
         "contentType": "discussion",
         "data": "CgxfX3RocmVhZF9fbTEQAhoEUGxhbiIMYWdlbnQtd3JpdGVyIgxhZ2VudC1lZGl0b3IiB2FnZW50LXgiB2FnZW50LXko6AcyBWFsaWNl",
-        "meta": {
-
-        }
+        "meta": {}
        }
       },
       "id": "__thread__m1"
@@ -795,9 +326,7 @@
         "custom": {
          "contentType": "discussion",
          "data": "CgxfX3RocmVhZF9fbTEQAhoEUGxhbijoBzIFYWxpY2U=",
-         "meta": {
-
-         }
+         "meta": {}
         }
        },
        "parent": "",
@@ -863,9 +392,7 @@
       }
      }
     ],
-    "messages": [
-
-    ],
+    "messages": [],
     "objectId": "conv-participants",
     "type": {
      "key": "type",
@@ -883,31 +410,23 @@
    "expected": {
     "blocks": [
      {
-      "childrenIds": [
-
-      ],
+      "childrenIds": [],
       "content": {
        "custom": {
         "contentType": "discussion",
         "data": "CgxfX3RocmVhZF9fbTEQAhoEUGxhbiIBYSIBYijoBzIFYWxpY2U=",
-        "meta": {
-
-        }
+        "meta": {}
        }
       },
       "id": "__thread__m1"
      },
      {
-      "childrenIds": [
-
-      ],
+      "childrenIds": [],
       "content": {
        "custom": {
         "contentType": "discussion",
         "data": "CgxfX3RocmVhZF9fbTIQAxoHUHJpdmF0ZSIBYyjoBzIDYm9i",
-        "meta": {
-
-        }
+        "meta": {}
        }
       },
       "id": "__thread__m2"
@@ -915,9 +434,7 @@
     ],
     "createdAt": 1000,
     "deleted": false,
-    "fields": {
-
-    },
+    "fields": {},
     "id": "conv-participants",
     "typeKey": "",
     "updatedAt": 6000
@@ -931,9 +448,7 @@
         "custom": {
          "contentType": "discussion",
          "data": "CgxfX3RocmVhZF9fbTEQAhoEUGxhbijoBzIFYWxpY2U=",
-         "meta": {
-
-         }
+         "meta": {}
         }
        },
        "parent": "",
@@ -951,9 +466,7 @@
         "custom": {
          "contentType": "discussion",
          "data": "CgxfX3RocmVhZF9fbTIQAxoHUHJpdmF0ZSjoBzIDYm9i",
-         "meta": {
-
-         }
+         "meta": {}
         }
        },
        "parent": "",
@@ -995,9 +508,7 @@
        "device": 2,
        "time": 393216000
       },
-      "value": {
-
-      }
+      "value": {}
      },
      {
       "key": "participant:__thread__m2:c",
@@ -1010,9 +521,7 @@
       }
      }
     ],
-    "messages": [
-
-    ],
+    "messages": [],
     "objectId": "conv-participants"
    }
   },
@@ -1020,16 +529,12 @@
    "expected": {
     "blocks": [
      {
-      "childrenIds": [
-
-      ],
+      "childrenIds": [],
       "content": {
        "text": {
         "checked": false,
         "color": "",
-        "marks": [
-
-        ],
+        "marks": [],
         "style": 0,
         "text": "para"
        }
@@ -1039,9 +544,7 @@
     ],
     "createdAt": 1000,
     "deleted": false,
-    "fields": {
-
-    },
+    "fields": {},
     "id": "conv-participants",
     "typeKey": "",
     "updatedAt": 1000
@@ -1079,9 +582,7 @@
       }
      }
     ],
-    "messages": [
-
-    ],
+    "messages": [],
     "objectId": "conv-participants"
    }
   }

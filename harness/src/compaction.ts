@@ -3,7 +3,7 @@
  *   Stage A (opt-in): extraction mini-loop writes facts/milestones from the
  *     to-be-compacted slice BEFORE summarizing.
  *   Stage B: rolling-summary LLM call (exact holdfast markdown structure),
- *     stored as ONE compaction_summary block. Old blocks stay in the DAG —
+ *     stored as ONE compaction_summary block. Old blocks stay in the store —
  *     compaction is a view, not a delete.
  *   OMP lift: touched-object ids are carried across stacked compactions.
  */

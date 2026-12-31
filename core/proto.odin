@@ -151,23 +151,6 @@ Change :: struct {
 	snapshot:     Snapshot,
 }
 
-// A computed state plus the exact change ids folded into it, as a store from
-// before records kept it (bases.odin; nothing writes one any more). Epoch 0
-// (fields 6/7 absent) covers its whole history; epoch >= 1 is a base, whose
-// covered_ids are the changes folded since prev_base.
-Checkpoint :: struct {
-	object_id:   string,
-	head_ids:    [dynamic][]byte,
-	covered_ids: [dynamic][]byte,
-	state:       Snapshot,
-	created_at:  i64,
-	epoch:       i64,    // field 6; 0 = not a base
-	prev_base:   []byte, // field 7; sha256 of the previous base, empty at epoch 1
-	// Field 8, never serialized: sha256 of the encoding with field 8 absent.
-	// Set by decode_checkpoint.
-	base_hash:   [32]byte,
-}
-
 // ── Wire reader ──────────────────────────────────────────────────────
 
 Reader :: struct {
@@ -722,63 +705,6 @@ decode_change :: proc(data: []byte, allocator := context.allocator) -> (Change, 
 	return c, !r.err
 }
 
-decode_checkpoint :: proc(data: []byte, allocator := context.allocator) -> (Checkpoint, bool) {
-	context.allocator = allocator
-	if !valid_message(data, .Checkpoint) do return {}, false
-	r := Reader{data = data}
-	cp: Checkpoint
-	for r.pos < len(r.data) && !r.err {
-		tag := read_varint(&r)
-		switch tag >> 3 {
-		case 1:
-			cp.object_id = read_string(&r)
-		case 2:
-			append(&cp.head_ids, read_bytes(&r))
-		case 3:
-			append(&cp.covered_ids, read_bytes(&r))
-		case 4:
-			cp.state = decode_snapshot(read_bytes(&r), allocator)
-		case 5:
-			cp.created_at = as_i64(read_varint(&r))
-		case 6:
-			cp.epoch = as_i64(read_varint(&r))
-		case 7:
-			cp.prev_base = read_bytes(&r)
-		case:
-			skip_field(&r, tag & 7)
-		}
-	}
-	if r.err || cp.object_id == "" || cp.state.id != cp.object_id do return {}, false
-	for id in cp.head_ids do if len(id) != 32 do return {}, false
-	for id in cp.covered_ids do if len(id) != 32 do return {}, false
-	if cp.epoch < 0 || len(cp.prev_base) != 0 && len(cp.prev_base) != 32 do return {}, false
-	cp.base_hash = base_hash_of(data)
-	return cp, true
-}
-
-/**
- * sha256 of a base's protobuf with any field 8 (base_hash) removed. Hashes the
- * bytes as received, never a re-encoding, so a field a newer writer added
- * still counts towards the identity every replica computes.
- */
-base_hash_of :: proc(data: []byte) -> [32]byte {
-	r := Reader{data = data}
-	kept := make([dynamic]byte, 0, len(data), context.temp_allocator)
-	stripped := false
-	for r.pos < len(r.data) && !r.err {
-		start := r.pos
-		tag := read_varint(&r)
-		skip_field(&r, tag & 7)
-		if r.err do break
-		if tag >> 3 == 8 {
-			stripped = true
-			continue
-		}
-		append(&kept, ..data[start:r.pos])
-	}
-	return sha256(stripped ? kept[:] : data)
-}
-
 // ── Wire writer ──────────────────────────────────────────────────────
 
 Writer :: struct {
@@ -1087,22 +1013,6 @@ encode_snapshot :: proc(s: Snapshot, w: ^Writer) {
 	write_i64_field(w, 8, s.updated_at)
 }
 
-encode_checkpoint :: proc(cp: Checkpoint, allocator := context.allocator) -> []byte {
-	w: Writer
-	w.buf = make([dynamic]byte, allocator)
-	write_string_field(&w, 1, cp.object_id)
-	for id in cp.head_ids do write_len_prefixed(&w, 2, id)
-	for id in cp.covered_ids do write_len_prefixed(&w, 3, id)
-	sw: Writer
-	encode_snapshot(cp.state, &sw)
-	write_len_prefixed(&w, 4, sw.buf[:])
-	delete(sw.buf)
-	write_i64_field(&w, 5, cp.created_at)
-	write_i64_field(&w, 6, cp.epoch)
-	if len(cp.prev_base) > 0 do write_len_prefixed(&w, 7, cp.prev_base)
-	return w.buf[:]
-}
-
 // ── Decode limits ────────────────────────────────────────────────────
 // A length-delimited repeated field costs ~2 wire bytes per element but
 // allocates a full model struct per element (~850 B per Operation): a
@@ -1112,16 +1022,12 @@ encode_checkpoint :: proc(cp: Checkpoint, allocator := context.allocator) -> []b
 // Legitimate documents sit orders of magnitude below every cap.
 MAX_DECODE_ITEMS :: 100_000 // Change.ops, Snapshot.blocks/fields, Value list items/map entries, Block field maps
 MAX_DECODE_REFS :: 50_000   // Block.children_ids, String_List values (e.g. tags), text marks, custom meta pairs
-MAX_CHECKPOINT_COVERED :: 1_000_000 // Checkpoint.covered_ids: one object's whole history, at most
 
 // Per-field element cap for repeated length-delimited fields; 0 = uncapped.
 wire_count_cap :: proc(message: Wire_Message, field: u64) -> int {
 	#partial switch message {
 	case .Change:
 		if field == 4 do return MAX_DECODE_ITEMS // ops
-	case .Checkpoint:
-		if field == 2 do return MAX_DECODE_ITEMS // head_ids
-		if field == 3 do return MAX_CHECKPOINT_COVERED // covered_ids
 	case .Snapshot:
 		if field == 3 do return MAX_DECODE_ITEMS // fields
 		if field == 5 do return MAX_DECODE_ITEMS // blocks
@@ -1143,7 +1049,7 @@ wire_count_cap :: proc(message: Wire_Message, field: u64) -> int {
 // Check all nested messages before model allocation. Unknown fields remain
 // forward compatible, but malformed known payloads never produce partial changes.
 Wire_Message :: enum {
-	Scalar, Change, Checkpoint, Operation, Snapshot, Value, Value_Map, Value_Entry,
+	Scalar, Change, Operation, Snapshot, Value, Value_Map, Value_Entry,
 	Value_List, String_List, Link, Block, Content, Text, Mark, Custom,
 	String_Entry, Layout, Row, Empty, Create, Field_Set, Field_Delete,
 	Block_Add, Block_Remove, Block_Update, Block_Move, Align, Background,
@@ -1154,8 +1060,6 @@ wire_field :: proc(message: Wire_Message, field: u64) -> (wire: u64, nested: Wir
 	switch message {
 	case .Change:
 		switch field { case 1, 2, 3, 6: case 4: nested = .Operation; case 5: wire = 0; case 7: nested = .Snapshot; case: known = false }
-	case .Checkpoint:
-		switch field { case 1, 2, 3, 7: case 4: nested = .Snapshot; case 5, 6: wire = 0; case: known = false }
 	case .Operation:
 		switch field {
 		case 1: nested = .Create

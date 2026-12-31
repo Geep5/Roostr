@@ -644,7 +644,7 @@ test("an agent finishing cleanly on an object shows it working: a stuck run is c
 	]);
 });
 
-/** A DAG of repeating objects, agents and computers; records error writes. Objects in `dropWrites` never keep a write (a broken or lagging store). */
+/** A store of repeating objects, agents and computers; records error writes. Objects in `dropWrites` never keep a write (a broken or lagging store). */
 function unservedDag(objects: Record<string, Record<string, unknown>>, agents: Record<string, { name: string; served_by?: string }>, computers: string[], dropWrites: ReadonlySet<string> = new Set()) {
 	invalidateServing();
 	const writes: Array<{ action: string; id: string; text?: string }> = [];
